@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Building2, Loader2, Mail, Phone, Sparkles } from 'lucide-react';
+import { Loader2, Mail, Sparkles } from 'lucide-react';
 import AddItemScreen from './components/AddItemScreen';
 import AdminDashboardScreen from './components/AdminDashboardScreen';
 import AnimalCard from './components/AnimalCard';
@@ -29,8 +29,11 @@ import {
   loginWithPhoneApi,
   phonesMatch,
   reportAnimalApi,
+  resolveListingIdFromSlug,
   resolveReportedAnimalApi,
   saveUserProfileApi,
+  toShortEditId,
+  updateAnimalApi,
   updateUserLocationApi,
 } from './services/animalStorage';
 
@@ -48,6 +51,20 @@ function parseRouteFromBrowser() {
 
   if (lowerPath === '/postanimallisting') {
     return { screen: 'add', animalId: null };
+  }
+  if (lowerPath.startsWith('/edit/')) {
+    const slug = decodeURIComponent(rawPath.slice('/edit/'.length));
+    const resolved = resolveListingIdFromSlug(slug);
+    if (resolved) {
+      return { screen: 'add', animalId: resolved };
+    }
+  }
+  if (lowerPath.startsWith('/postanimallisting/')) {
+    const slug = decodeURIComponent(rawPath.slice('/postanimallisting/'.length));
+    const resolved = resolveListingIdFromSlug(slug);
+    if (resolved) {
+      return { screen: 'add', animalId: resolved };
+    }
   }
   if (lowerPath === '/dashboard') {
     return { screen: 'dashboard', animalId: null };
@@ -77,7 +94,9 @@ function parseRouteFromBrowser() {
 function buildPathnameForScreen(screen, animalId) {
   switch (screen) {
     case 'add':
-      return '/PostAnimalListing';
+      return animalId
+        ? `/Edit/${encodeURIComponent(toShortEditId(animalId))}`
+        : '/PostAnimalListing';
     case 'dashboard':
       return '/dashboard';
     case 'profile':
@@ -454,6 +473,22 @@ export default function App() {
     showToast('Listing posted nearby!');
   };
 
+  const handleEditListing = (animal) => {
+    navigateTo('add', animal.id);
+  };
+
+  const handleUpdateListing = async (id, listingData, otp) => {
+    const updated = await updateAnimalApi(id, listingData, otp);
+    const resolvedId = updated?.id || id;
+    if (updated) {
+      setAnimals((prev) =>
+        prev.map((item) => (item.id === resolvedId ? updated : item))
+      );
+    }
+    navigateTo('detail', resolvedId);
+    showToast('Listing updated!');
+  };
+
   const handleDeleteListing = async (id, otp) => {
     await deleteAnimalApi(id, otp);
     setAnimals((prev) => prev.filter((item) => item.id !== id));
@@ -607,6 +642,7 @@ export default function App() {
             userLocationName={location.areaName}
             onBack={handleGoHome}
             onSelectAnimal={handleOpenDetail}
+            onEdit={handleEditListing}
             onDelete={handleDeleteListing}
             onReport={handleReportListing}
           />
@@ -616,13 +652,20 @@ export default function App() {
           </div>
         ) : resolvedScreen === 'add' ? (
           <AddItemScreen
+            key={selectedAnimalId || 'new'}
+            editAnimalId={selectedAnimalId}
             categories={allListingCategories}
             initialLocation={location}
             defaultPhone={userProfile?.phone || ''}
             onDetectCurrentLocation={detectCurrentLocation}
             onCreateCategory={handleCreateCategory}
-            onCancel={handleGoHome}
+            onCancel={() =>
+              selectedAnimalId
+                ? navigateTo('detail', selectedAnimalId)
+                : handleGoHome()
+            }
             onSubmitListing={handleAddListing}
+            onUpdateListing={handleUpdateListing}
           />
         ) : resolvedScreen === 'profile' && userProfile ? (
           <UserProfileScreen
@@ -732,30 +775,19 @@ export default function App() {
         <footer className="mt-auto border-t border-[#E5DEC9] bg-white/90">
           {/* Mobile Footer (< sm): Clean centered stacked layout */}
           <div className="space-y-3 px-4 py-4 sm:hidden">
-            <div className="flex items-center justify-center gap-2">
+            <div className="flex items-center justify-center">
               <span className="text-sm font-extrabold text-[#2D5A3D]">
                 BuyAnimals
               </span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#F5F1E8] px-2.5 py-0.5 text-[11px] font-semibold text-[#4A555B]">
-                <Building2 className="h-3 w-3 text-[#2D5A3D]" />
-                Hyderabad
-              </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 text-[11px] font-semibold text-[#1F2933]">
+            <div className="flex justify-center text-xs font-semibold text-[#1F2933]">
               <a
                 href="mailto:gamyam.app.pvtltd@gmail.com"
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-[#EFEAE0] bg-[#FAF7F2] px-2.5 py-2 active:bg-[#EAF2EC]"
+                className="flex w-full max-w-xs items-center justify-center gap-1.5 rounded-xl border border-[#EFEAE0] bg-[#FAF7F2] px-3 py-2 active:bg-[#EAF2EC]"
               >
                 <Mail className="h-3.5 w-3.5 shrink-0 text-[#2D5A3D]" />
                 <span className="truncate">gamyam.app.pvtltd@gmail.com</span>
-              </a>
-              <a
-                href="tel:+916305784457"
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-[#EFEAE0] bg-[#FAF7F2] px-2.5 py-2 active:bg-[#EAF2EC]"
-              >
-                <Phone className="h-3.5 w-3.5 shrink-0 text-[#2D5A3D]" />
-                <span>+91 6305784457</span>
               </a>
             </div>
 
@@ -790,25 +822,14 @@ export default function App() {
           {/* Web / Tablet+ Footer (>= sm): Compact 2-row layout */}
           <div className="mx-auto hidden w-full max-w-[1640px] space-y-2 px-6 py-3 sm:block lg:px-8">
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[#1F2933]">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[#1F2933]">
                 <span className="text-sm font-extrabold text-[#2D5A3D]">BuyAnimals</span>
-                <span className="inline-flex items-center gap-1 font-semibold text-[#4A555B]">
-                  <Building2 className="h-3.5 w-3.5 text-[#2D5A3D]" />
-                  Head Office: Hyderabad
-                </span>
                 <a
                   href="mailto:gamyam.app.pvtltd@gmail.com"
                   className="inline-flex items-center gap-1 font-semibold hover:text-[#2D5A3D]"
                 >
                   <Mail className="h-3.5 w-3.5 text-[#2D5A3D]" />
                   gamyam.app.pvtltd@gmail.com
-                </a>
-                <a
-                  href="tel:+916305784457"
-                  className="inline-flex items-center gap-1 font-semibold hover:text-[#2D5A3D]"
-                >
-                  <Phone className="h-3.5 w-3.5 text-[#2D5A3D]" />
-                  +91 6305784457
                 </a>
               </div>
 

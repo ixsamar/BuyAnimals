@@ -108,6 +108,14 @@ export default function AdminDashboardScreen({
 
   const stats = dashboard?.stats || {};
   const dbEngine = stats.databaseEngine || 'Database';
+  const freeTier = stats.freeTier || {};
+  const storageUsedBytes = Number(freeTier.storageUsedBytes ?? stats.dbFileSizeBytes ?? 0);
+  const storageLimitBytes = Number(freeTier.storageLimitBytes || 1024 * 1024 * 1024);
+  const storageUsedPct = Math.min(100, (storageUsedBytes / storageLimitBytes) * 100);
+  const apiCallsMonth = Number(freeTier.apiCallsMonth ?? 0);
+  const apiBandwidthBytesMonth = Number(freeTier.apiBandwidthBytesMonth ?? 0);
+  const bandwidthLimitBytes = Number(freeTier.bandwidthLimitBytes || 5 * 1024 * 1024 * 1024);
+  const bandwidthUsedPct = Math.min(100, (apiBandwidthBytesMonth / bandwidthLimitBytes) * 100);
   const allAnimals = useMemo(() => dashboard?.animals || [], [dashboard?.animals]);
   const reportedAnimals = useMemo(
     () => allAnimals.filter((a) => a.isReported),
@@ -275,30 +283,79 @@ export default function AdminDashboardScreen({
               </div>
             </div>
 
-            {/* Section Tabs */}
-            <div className="flex flex-wrap items-center gap-2 border-b border-[#E5DEC9] pb-3">
-              {[
-                { id: 'overview', label: 'Overview & Categories' },
-                { id: 'listings', label: `All Listings (${allAnimals.length})` },
-                { id: 'reported', label: `Reported (${reportedAnimals.length})` },
-                { id: 'users', label: `Users (${users.length})` },
-              ].map((tab) => {
-                const isActive = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setActiveTab(tab.id)}
-                    className={`min-h-[40px] rounded-full px-4 py-1.5 text-xs font-bold transition-colors sm:text-sm ${
-                      isActive
-                        ? 'bg-[#2D5A3D] text-white shadow-xs'
-                        : 'border border-[#D8CFBE] bg-white text-[#4A555B] hover:border-[#2D5A3D] hover:bg-[#EAF2EC]'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                );
-              })}
+            {/* Section Tabs + Right-side Free Tier Capacity Summary */}
+            <div className="flex flex-col gap-3 border-b border-[#E5DEC9] pb-3 lg:flex-row lg:items-center lg:justify-between">
+              <div className="flex flex-wrap items-center gap-2">
+                {[
+                  { id: 'overview', label: 'Overview & Categories' },
+                  { id: 'listings', label: `All Listings (${allAnimals.length})` },
+                  { id: 'reported', label: `Reported (${reportedAnimals.length})` },
+                  { id: 'users', label: `Users (${users.length})` },
+                ].map((tab) => {
+                  const isActive = activeTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`min-h-[40px] rounded-full px-4 py-1.5 text-xs font-bold transition-colors sm:text-sm ${
+                        isActive
+                          ? 'bg-[#2D5A3D] text-white shadow-xs'
+                          : 'border border-[#D8CFBE] bg-white text-[#4A555B] hover:border-[#2D5A3D] hover:bg-[#EAF2EC]'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Right Side: Free Tier Storage & API Usage */}
+              <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-[#E5DEC9] bg-white px-3.5 py-2 shadow-2xs">
+                <div className="min-w-[170px] space-y-1">
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-[#1F2933]">
+                    <span className="text-[#5F6C72]">Free DB Storage</span>
+                    <span className="text-[#2D5A3D]">
+                      {formatBytes(storageUsedBytes)} / 1 GB ({storageUsedPct.toFixed(1)}%)
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#F1ECE2]">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        storageUsedPct > 85
+                          ? 'bg-red-600'
+                          : storageUsedPct > 65
+                          ? 'bg-amber-500'
+                          : 'bg-[#2D5A3D]'
+                      }`}
+                      style={{ width: `${Math.max(storageUsedPct, 2)}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="hidden h-7 w-px bg-[#E5DEC9] sm:block" />
+
+                <div className="min-w-[165px] space-y-1">
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-[#1F2933]">
+                    <span className="text-[#5F6C72]">API ({apiCallsMonth.toLocaleString()} calls)</span>
+                    <span className="text-[#2D5A3D]">
+                      {formatBytes(apiBandwidthBytesMonth)} / 5 GB
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#F1ECE2]">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        bandwidthUsedPct > 85
+                          ? 'bg-red-600'
+                          : bandwidthUsedPct > 65
+                          ? 'bg-amber-500'
+                          : 'bg-[#2D5A3D]'
+                      }`}
+                      style={{ width: `${Math.max(bandwidthUsedPct, 2)}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
             </div>
 
             {/* Tab 1: Overview & Categories */}
@@ -312,7 +369,7 @@ export default function AdminDashboardScreen({
                     Live distribution stored in {dbEngine}
                   </p>
 
-                  <div className="mt-4 space-y-3">
+                  <div className="mt-4 grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
                     {categoryBreakdown.map((item) => {
                       const pct = Math.round((item.count / maxCatCount) * 100);
                       return (

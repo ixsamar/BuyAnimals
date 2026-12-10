@@ -20,8 +20,8 @@ export default function AnimalCard({ animal, onSelect }) {
     if (typeof navigator !== 'undefined' && navigator.share) {
       try {
         await navigator.share({
-          title: `${animal.breedName} — BuyAnimals`,
-          text: `Check out this ${animal.breedName} (${priceLabel}) on BuyAnimals`,
+          title: animal.breedName,
+          text: animal.breedName,
           url: listingUrl,
         });
         return;
@@ -73,19 +73,19 @@ export default function AnimalCard({ animal, onSelect }) {
           className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-[1.03]"
         />
 
-        {/* Top Badge: Free or Price */}
+        {/* Top Badge: Free or Price (Balanced frosted glass style) */}
         <span
-          className={`absolute top-2 left-2 inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tracking-wide shadow-sm sm:top-2.5 sm:left-2.5 sm:px-3 sm:py-1 sm:text-xs ${
+          className={`absolute top-2 left-2 inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold tracking-wide shadow-sm backdrop-blur-sm sm:top-2.5 sm:left-2.5 sm:px-3 sm:py-1 sm:text-xs ${
             isFree
-              ? 'bg-[#1F6E43] text-white'
-              : 'bg-[#1F2933]/90 text-[#FAF7F2] backdrop-blur-xs'
+              ? 'border-white/35 bg-[#1F6E43]/55 text-white drop-shadow-xs'
+              : 'border-white/30 bg-[#1F2933]/55 text-white drop-shadow-xs'
           }`}
         >
           {priceLabel}
         </span>
 
-        {/* Category Pill */}
-        <span className="absolute top-2 right-2 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-bold text-[#2D5A3D] shadow-xs backdrop-blur-xs sm:top-2.5 sm:right-2.5 sm:px-2.5 sm:py-1 sm:text-[11px]">
+        {/* Category Pill (Balanced frosted glass style) */}
+        <span className="absolute top-2 right-2 rounded-full border border-white/50 bg-white/55 px-2 py-0.5 text-[10px] font-extrabold text-[#1F2933] shadow-xs backdrop-blur-sm sm:top-2.5 sm:right-2.5 sm:px-2.5 sm:py-1 sm:text-[11px]">
           {animal.category}
         </span>
       </div>

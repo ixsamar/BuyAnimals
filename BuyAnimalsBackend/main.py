@@ -1,25 +1,35 @@
 from __future__ import annotations
 
+import html
+import io
 import json
 import os
+import re
 import uuid
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from typing import Optional
+from urllib.parse import quote
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, Query, Response
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
+from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
 from database import (
+    BACKEND_DIR,
     FRONTEND_DIST_DIR,
+    SAMPLE_IMAGES_DIR,
+    get_api_metrics,
     get_db,
     get_db_engine_label,
     get_db_size_bytes,
     init_db,
     normalize_phone_key,
+    record_api_metrics,
     row_to_animal,
     row_to_profile,
     store_data_url_image,
@@ -110,6 +120,20 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def track_api_usage(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        try:
+            content_len = response.headers.get("content-length")
+            resp_bytes = int(content_len) if content_len and content_len.isdigit() else 0
+            month_key = datetime.now(timezone.utc).strftime("%Y-%m")
+            record_api_metrics(month_key, resp_bytes)
+        except Exception:
+            pass
+    return response
 
 
 @app.get("/api/health")
@@ -220,6 +244,104 @@ def create_animal(payload: CreateAnimalPayload):
         row = conn.execute("SELECT * FROM animals WHERE id = ?", (animal_id,)).fetchone()
 
     return {"animal": row_to_animal(row)}
+
+
+def _find_animal_row(conn, animal_id: str):
+    row = conn.execute("SELECT * FROM animals WHERE id = ?", (animal_id,)).fetchone()
+    if row:
+        return row
+    if animal_id and not animal_id.startswith(("animal-", "sample-")):
+        return conn.execute(
+            "SELECT * FROM animals WHERE id = ?", (f"animal-{animal_id}",)
+        ).fetchone()
+    return None
+
+
+@app.get("/api/animals/{animal_id}")
+def get_animal_by_id(animal_id: str):
+    with get_db() as conn:
+        row = _find_animal_row(conn, animal_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Listing not found.")
+    return {"animal": row_to_animal(row)}
+
+
+@app.put("/api/animals/{animal_id}")
+def update_animal(animal_id: str, payload: CreateAnimalPayload):
+    if isOTPAllow and payload.otp.strip() != COMMON_OTP:
+        raise HTTPException(status_code=400, detail="Invalid OTP. Please enter 1234.")
+
+    now_iso = utc_now_iso()
+    is_free = bool(payload.isFree) or payload.price <= 0
+    price = 0 if is_free else int(payload.price)
+    whatsapp = payload.whatsapp.strip() or payload.phone.strip()
+
+    with get_db() as conn:
+        existing = _find_animal_row(conn, animal_id)
+        if not existing:
+            raise HTTPException(status_code=404, detail="Listing not found.")
+
+        resolved_id = existing["id"]
+        old_image_url: str = existing["image_url"] or ""
+        image_url = (
+            store_data_url_image(conn, payload.image)
+            if payload.image.startswith("data:")
+            else (payload.image or old_image_url)
+        )
+
+        conn.execute(
+            """
+            UPDATE animals
+            SET breed_name = ?,
+                category = ?,
+                price = ?,
+                is_free = ?,
+                phone = ?,
+                whatsapp = ?,
+                image_url = ?,
+                lat = ?,
+                lng = ?,
+                area_name = ?,
+                description = ?,
+                quantity = ?,
+                delivery_option = ?,
+                updated_at = ?
+            WHERE id = ?
+            """,
+            (
+                payload.breedName.strip(),
+                payload.category.strip() or "More",
+                price,
+                1 if is_free else 0,
+                payload.phone.strip(),
+                whatsapp,
+                image_url,
+                float(payload.lat),
+                float(payload.lng),
+                payload.areaName.strip(),
+                payload.description.strip(),
+                max(1, int(payload.quantity)),
+                payload.deliveryOption.strip() or "Buyer Should Manage",
+                now_iso,
+                resolved_id,
+            ),
+        )
+
+        if (
+            old_image_url
+            and old_image_url != image_url
+            and old_image_url.startswith("/api/images/")
+        ):
+            old_image_id = old_image_url.rsplit("/", 1)[-1]
+            conn.execute(
+                "DELETE FROM images WHERE id = ? AND is_sample = 0", (old_image_id,)
+            )
+
+        updated_row = conn.execute(
+            "SELECT * FROM animals WHERE id = ?", (resolved_id,)
+        ).fetchone()
+
+    return {"animal": row_to_animal(updated_row)}
 
 
 @app.post("/api/animals/{animal_id}/report")
@@ -641,6 +763,8 @@ def get_admin_dashboard(phone: Optional[str] = Query(default=None)):
             "FROM images"
         ).fetchone()
         db_size_bytes = get_db_size_bytes(conn)
+        month_key = datetime.now(timezone.utc).strftime("%Y-%m")
+        api_metrics = get_api_metrics(conn, month_key)
 
     animals = [row_to_animal(r) for r in animal_rows]
     users = [row_to_profile(r) for r in user_rows]
@@ -683,6 +807,15 @@ def get_admin_dashboard(phone: Optional[str] = Query(default=None)):
             "customCategoriesCount": len(custom_categories),
             "dbFileSizeBytes": db_size_bytes,
             "databaseEngine": get_db_engine_label(),
+            "freeTier": {
+                "storageUsedBytes": db_size_bytes,
+                "storageLimitBytes": 1024 * 1024 * 1024,
+                "apiCallsMonth": api_metrics["apiCallsMonth"],
+                "apiCallsTotal": api_metrics["apiCallsTotal"],
+                "apiBandwidthBytesMonth": api_metrics["apiBandwidthBytesMonth"],
+                "bandwidthLimitBytes": 5 * 1024 * 1024 * 1024,
+                "monthKey": month_key,
+            },
         },
         "categoryBreakdown": [
             {"category": k, "count": v}
@@ -695,13 +828,122 @@ def get_admin_dashboard(phone: Optional[str] = Query(default=None)):
 
 
 # Serve built frontend assets + SPA fallback from ONE single server
+def _make_og_thumbnail(
+    raw_bytes: bytes, max_width: int = 220, max_height: int = 165
+) -> bytes:
+    with Image.open(io.BytesIO(raw_bytes)) as img:
+        img = ImageOps.exif_transpose(img)
+        if img.mode in ("RGBA", "LA", "P"):
+            bg = Image.new("RGB", img.size, (250, 247, 242))
+            if img.mode == "P":
+                img = img.convert("RGBA")
+            bg.paste(img, mask=img.split()[-1] if "A" in img.mode else None)
+            img = bg
+        elif img.mode != "RGB":
+            img = img.convert("RGB")
+        img.thumbnail((max_width, max_height), Image.Resampling.LANCZOS)
+        w, h = img.size
+        if w < 120 or h < 120:
+            scale = max(120 / max(1, w), 120 / max(1, h))
+            img = img.resize(
+                (int(w * scale), int(h * scale)), Image.Resampling.LANCZOS
+            )
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=82, optimize=True)
+        return buf.getvalue()
+
+
+def _load_site_logo_bytes() -> bytes:
+    candidates = [
+        FRONTEND_DIST_DIR / "buyanimals-logo.png",
+        BACKEND_DIR.parent / "BuyAnimals" / "public" / "buyanimals-logo.png",
+    ]
+    for path in candidates:
+        if path.is_file():
+            return path.read_bytes()
+    return b""
+
+
+def _get_base_url(request: Request) -> str:
+    proto = (
+        request.headers.get("x-forwarded-proto") or request.url.scheme or "https"
+    )
+    host = (
+        request.headers.get("x-forwarded-host")
+        or request.headers.get("host")
+        or request.url.netloc
+    )
+    proto = proto.split(",")[0].strip()
+    host = host.split(",")[0].strip()
+    return f"{proto}://{host}"
+
+
+@app.get("/api/og-image/site")
+def get_site_og_image():
+    raw = _load_site_logo_bytes()
+    if not raw:
+        raise HTTPException(status_code=404, detail="Site logo not found")
+    thumb = _make_og_thumbnail(raw, max_width=180, max_height=180)
+    return Response(
+        content=thumb,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
+@app.get("/api/og-image/animal/{animal_id}")
+def get_animal_og_image(animal_id: str):
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT image_url FROM animals WHERE id = ?", (animal_id,)
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Listing not found")
+        image_url: str = row["image_url"] or ""
+        raw_bytes = b""
+
+        if image_url.startswith("/api/images/"):
+            image_id = image_url.rsplit("/", 1)[-1]
+            img_row = conn.execute(
+                "SELECT data FROM images WHERE id = ?", (image_id,)
+            ).fetchone()
+            if img_row:
+                raw_bytes = bytes(img_row["data"])
+        elif image_url.startswith("/samples/"):
+            filename = image_url.rsplit("/", 1)[-1]
+            sample_file = SAMPLE_IMAGES_DIR / filename
+            if sample_file.is_file():
+                raw_bytes = sample_file.read_bytes()
+
+    if not raw_bytes:
+        raw_bytes = _load_site_logo_bytes()
+    if not raw_bytes:
+        raise HTTPException(status_code=404, detail="Image not found")
+
+    thumb = _make_og_thumbnail(raw_bytes, max_width=220, max_height=165)
+    return Response(
+        content=thumb,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
+def _inject_og_meta(html_text: str, meta_block: str) -> str:
+    pattern = re.compile(
+        r"<!-- OG_META_START -->.*?<!-- OG_META_END -->", re.DOTALL
+    )
+    if pattern.search(html_text):
+        return pattern.sub(lambda _m: meta_block, html_text, count=1)
+    return html_text.replace("</head>", f"{meta_block}\n</head>", 1)
+
+
 assets_dir = FRONTEND_DIST_DIR / "assets"
 if assets_dir.exists():
     app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="frontend-assets")
 
 
 @app.get("/{full_path:path}")
-def serve_frontend(full_path: str):
+def serve_frontend(full_path: str, request: Request):
     if full_path.startswith("api/"):
         raise HTTPException(status_code=404, detail="API route not found")
 
@@ -716,7 +958,57 @@ def serve_frontend(full_path: str):
 
         index_file = FRONTEND_DIST_DIR / "index.html"
         if index_file.exists():
-            return FileResponse(str(index_file))
+            html_text = index_file.read_text(encoding="utf-8")
+            base_url = _get_base_url(request)
+            lower_path = full_path.strip("/").lower()
+
+            if lower_path.startswith("listing/"):
+                listing_id = full_path.strip("/").split("/", 1)[1]
+                with get_db() as conn:
+                    row = conn.execute(
+                        "SELECT id, breed_name, price, is_free, area_name FROM animals WHERE id = ?",
+                        (listing_id,),
+                    ).fetchone()
+                if row:
+                    breed_name = html.escape(row["breed_name"] or "Listing")
+                    is_free = bool(row["is_free"]) or int(row["price"] or 0) <= 0
+                    price_str = (
+                        "Free" if is_free else f"₹{int(row['price'] or 0):,}"
+                    )
+                    area_str = html.escape(row["area_name"] or "")
+                    desc = f"{price_str} • {area_str}" if area_str else price_str
+                    encoded_id = quote(row["id"], safe="")
+                    meta_block = (
+                        f"<title>{breed_name}</title>\n"
+                        f'    <meta property="og:type" content="website" />\n'
+                        f'    <meta property="og:title" content="{breed_name}" />\n'
+                        f'    <meta property="og:description" content="{html.escape(desc)}" />\n'
+                        f'    <meta property="og:url" content="{base_url}/Listing/{encoded_id}" />\n'
+                        f'    <meta property="og:image" content="{base_url}/api/og-image/animal/{encoded_id}?v=2" />\n'
+                        f'    <meta property="og:image:width" content="220" />\n'
+                        f'    <meta property="og:image:height" content="165" />\n'
+                        f'    <meta name="twitter:card" content="summary" />'
+                    )
+                    return HTMLResponse(
+                        content=_inject_og_meta(html_text, meta_block),
+                        status_code=200,
+                    )
+
+            site_meta = (
+                "<title>BuyAnimals</title>\n"
+                '    <meta property="og:type" content="website" />\n'
+                '    <meta property="og:title" content="BuyAnimals" />\n'
+                '    <meta property="og:description" content="Local pets &amp; livestock" />\n'
+                f'    <meta property="og:url" content="{base_url}/" />\n'
+                f'    <meta property="og:image" content="{base_url}/api/og-image/site?v=2" />\n'
+                '    <meta property="og:image:width" content="180" />\n'
+                '    <meta property="og:image:height" content="180" />\n'
+                '    <meta name="twitter:card" content="summary" />'
+            )
+            return HTMLResponse(
+                content=_inject_og_meta(html_text, site_meta),
+                status_code=200,
+            )
 
     return HTMLResponse(
         content=(

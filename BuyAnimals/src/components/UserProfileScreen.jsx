@@ -3,13 +3,13 @@ import {
   AlertTriangle,
   Camera,
   Check,
-  CheckCircle2,
   Flag,
   LayoutDashboard,
   Loader2,
   LogOut,
   Mail,
   MapPin,
+  Pencil,
   Phone,
   Plus,
   ShieldCheck,
@@ -50,6 +50,13 @@ export default function UserProfileScreen({
   const [photo, setPhoto] = useState(userProfile.photo || '');
   const [isProcessingPhoto, setIsProcessingPhoto] = useState(false);
   const [photoError, setPhotoError] = useState('');
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
+
+  const isProfileEdited =
+    name !== (userProfile.name || '') ||
+    email !== (userProfile.email || '') ||
+    description !== (userProfile.description || '') ||
+    photo !== (userProfile.photo || '');
 
   // Reported listing review & resolution state
   const [activeReportedItem, setActiveReportedItem] = useState(null);
@@ -66,6 +73,7 @@ export default function UserProfileScreen({
     try {
       const base64 = await compressImageToBase64(file);
       setPhoto(base64);
+      setIsEditingProfile(true);
     } catch (err) {
       setPhotoError(err?.message || 'Could not load image.');
     } finally {
@@ -74,15 +82,16 @@ export default function UserProfileScreen({
     }
   };
 
-  const handleSubmitProfile = (event) => {
+  const handleSubmitProfile = async (event) => {
     event.preventDefault();
-    onSaveProfile({
+    await onSaveProfile({
       ...userProfile,
       name: name.trim(),
       email: email.trim(),
       description: description.trim(),
       photo,
     });
+    setIsEditingProfile(false);
   };
 
   const handleOpenReportReview = (item) => {
@@ -203,37 +212,47 @@ export default function UserProfileScreen({
                     </span>
                   </p>
                 )}
-                {photo && (
-                  <button
-                    type="button"
-                    onClick={() => setPhoto('')}
-                    className="mt-2 text-xs font-bold text-red-600 hover:underline"
-                  >
-                    Remove photo
-                  </button>
-                )}
               </div>
             </div>
 
             {/* Editable Profile Details */}
             <div className="space-y-4 lg:col-span-8">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0 flex-1">
                   <h2 className="text-base font-extrabold text-[#1F2933]">
                     Profile Details
                   </h2>
-                  <p className="text-xs text-[#6B767B]">
+                  <p className="truncate text-xs text-[#6B767B]">
                     Add your name, Gmail, photo, and a short description
                   </p>
                 </div>
 
-                <button
-                  type="submit"
-                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full bg-[#2D5A3D] px-5 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#22462F] sm:text-sm"
-                >
-                  <Check className="h-4 w-4" />
-                  <span>Save Profile</span>
-                </button>
+                {isProfileEdited ? (
+                  <button
+                    type="submit"
+                    className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-[#2D5A3D] px-4 py-1.5 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#22462F] sm:h-[42px] sm:px-5 sm:text-sm"
+                  >
+                    <Check className="h-4 w-4" />
+                    <span>Save Profile</span>
+                  </button>
+                ) : isEditingProfile ? (
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingProfile(false)}
+                    className="inline-flex h-10 shrink-0 items-center gap-1 rounded-full border border-[#D8CFBE] bg-[#FAF7F2] px-4 py-1.5 text-xs font-bold text-[#5F6C72] transition-colors hover:bg-[#EFEAE0] sm:h-[42px] sm:px-5 sm:text-sm"
+                  >
+                    <span>Cancel</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingProfile(true)}
+                    className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-[#2D5A3D] bg-white px-4 py-1.5 text-xs font-bold text-[#2D5A3D] shadow-xs transition-colors hover:bg-[#EAF2EC] sm:h-[42px] sm:px-5 sm:text-sm"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    <span>Edit</span>
+                  </button>
+                )}
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -247,10 +266,11 @@ export default function UserProfileScreen({
                   <input
                     id="profile-name"
                     type="text"
+                    disabled={!isEditingProfile}
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="Enter your name"
-                    className="mt-1.5 min-h-[44px] w-full rounded-xl border border-[#D8CFBE] bg-[#FAF7F2] px-3.5 py-2 text-sm font-medium text-[#1F2933] placeholder:text-[#9AA3A7] focus:border-[#2D5A3D] focus:bg-white focus:outline-none"
+                    className="mt-1.5 min-h-[44px] w-full rounded-xl border border-[#D8CFBE] bg-[#FAF7F2] px-3.5 py-2 text-sm font-medium text-[#1F2933] placeholder:text-[#9AA3A7] focus:border-[#2D5A3D] focus:bg-white focus:outline-none disabled:cursor-default disabled:bg-[#FAF7F2]/80 disabled:text-[#3A434A]"
                   />
                 </div>
 
@@ -266,10 +286,11 @@ export default function UserProfileScreen({
                     <input
                       id="profile-email"
                       type="email"
+                      disabled={!isEditingProfile}
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="yourname@gmail.com"
-                      className="min-h-[44px] w-full rounded-xl border border-[#D8CFBE] bg-[#FAF7F2] py-2 pr-3.5 pl-10 text-sm font-medium text-[#1F2933] placeholder:text-[#9AA3A7] focus:border-[#2D5A3D] focus:bg-white focus:outline-none"
+                      className="min-h-[44px] w-full rounded-xl border border-[#D8CFBE] bg-[#FAF7F2] py-2 pr-3.5 pl-10 text-sm font-medium text-[#1F2933] placeholder:text-[#9AA3A7] focus:border-[#2D5A3D] focus:bg-white focus:outline-none disabled:cursor-default disabled:bg-[#FAF7F2]/80 disabled:text-[#3A434A]"
                     />
                   </div>
                 </div>
@@ -285,10 +306,11 @@ export default function UserProfileScreen({
                 <textarea
                   id="profile-description"
                   rows={3}
+                  disabled={!isEditingProfile}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Write about your farm, pets, or location..."
-                  className="mt-1.5 w-full rounded-xl border border-[#D8CFBE] bg-[#FAF7F2] px-3.5 py-2 text-sm font-medium text-[#1F2933] placeholder:text-[#9AA3A7] focus:border-[#2D5A3D] focus:bg-white focus:outline-none"
+                  className="mt-1.5 w-full rounded-xl border border-[#D8CFBE] bg-[#FAF7F2] px-3.5 py-2 text-sm font-medium text-[#1F2933] placeholder:text-[#9AA3A7] focus:border-[#2D5A3D] focus:bg-white focus:outline-none disabled:cursor-default disabled:bg-[#FAF7F2]/80 disabled:text-[#3A434A]"
                 />
               </div>
             </div>
@@ -417,12 +439,13 @@ export default function UserProfileScreen({
               ))}
             </div>
           ) : (
-            <div className="flex items-center gap-3 rounded-2xl border border-[#DCE8DF] bg-[#F3F8F4] px-4 py-3.5 text-sm font-semibold text-[#2D5A3D]">
-              <CheckCircle2 className="h-5 w-5 shrink-0" />
-              <span>
-                No reported listings — all posts linked to {userProfile.phone} are in good standing.
-              </span>
-            </div>
+              <></>
+            // <div className="flex items-center gap-3 rounded-2xl border border-[#DCE8DF] bg-[#F3F8F4] px-4 py-3.5 text-sm font-semibold text-[#2D5A3D]">
+            //   <CheckCircle2 className="h-5 w-5 shrink-0" />
+            //   <span>
+            //     No reported listings — all posts linked to {userProfile.phone} are in good standing.
+            //   </span>
+            // </div>
           )}
         </section>
       </div>

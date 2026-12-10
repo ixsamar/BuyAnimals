@@ -4,6 +4,7 @@ import {
   Camera,
   Check,
   ChevronDown,
+  Crop,
   Crosshair,
   ImagePlus,
   Loader2,
@@ -17,12 +18,17 @@ import {
   Truck,
   X,
 } from 'lucide-react';
-import { compressImageToBase64, isOTPAllow } from '../services/animalStorage';
+import {
+  fetchAnimalByIdApi,
+  isOTPAllow,
+  phonesMatch,
+} from '../services/animalStorage';
 import { reverseGeocodeArea, searchLocations } from '../hooks/useGeolocation';
 import { useKeyboardAvoidance } from '../hooks/useKeyboardAvoidance';
 import { DELIVERY_OPTIONS } from '../utils/formatters';
 import CategorySelectorModal from './CategorySelectorModal';
 import OtpVerificationModal from './OtpVerificationModal';
+import PhotoCropModal from './PhotoCropModal';
 import SubpageHeader from './SubpageHeader';
 
 function toTitleCaseWords(value) {
@@ -99,6 +105,7 @@ function MiniMapPin({ coords, onMove }) {
 }
 
 export default function AddItemScreen({
+  editAnimalId = null,
   categories,
   initialLocation,
   defaultPhone = '',
@@ -106,13 +113,14 @@ export default function AddItemScreen({
   onCreateCategory,
   onCancel,
   onSubmitListing,
+  onUpdateListing,
 }) {
   const cameraInputRef = useRef(null);
   const galleryInputRef = useRef(null);
   const defaultCategory = categories?.[0]?.id || 'Cows';
 
   const [photoBase64, setPhotoBase64] = useState('');
-  const [isCompressing, setIsCompressing] = useState(false);
+  const [cropSource, setCropSource] = useState(null); // { src, isObjectUrl }
   const [breedName, setBreedName] = useState('');
   const [category, setCategory] = useState(defaultCategory);
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
@@ -127,7 +135,7 @@ export default function AddItemScreen({
   const [sameAsContact, setSameAsContact] = useState(true);
   const [whatsapp, setWhatsapp] = useState('');
   const [description, setDescription] = useState('');
-  const { keyboardHeight, isKeyboardOpen } = useKeyboardAvoidance();
+  const { isKeyboardOpen } = useKeyboardAvoidance();
 
   const [coords, setCoords] = useState({
     lat: initialLocation.lat,
@@ -145,22 +153,98 @@ export default function AddItemScreen({
   const [errorMessage, setErrorMessage] = useState('');
   const [pendingListing, setPendingListing] = useState(null);
   const [isPublishingDirect, setIsPublishingDirect] = useState(false);
+  const [isLoadingEdit, setIsLoadingEdit] = useState(Boolean(editAnimalId));
+  const [loadedEditAnimal, setLoadedEditAnimal] = useState(null);
 
-  const handleFileChange = async (event) => {
+  const isEditMode = Boolean(editAnimalId);
+
+  const populateFormFromAnimal = (animalData) => {
+    if (!animalData) return;
+    setPhotoBase64(animalData.image || '');
+    setBreedName(animalData.breedName || '');
+    setCategory(animalData.category || defaultCategory);
+    const freeFlag =
+      Boolean(animalData.isFree) || Number(animalData.price) <= 0;
+    setIsFree(freeFlag);
+    setPrice(
+      freeFlag ? '' : formatPriceWithCommas(String(animalData.price || ''))
+    );
+    setQuantity(String(Math.max(1, Number(animalData.quantity) || 1)));
+    setDeliveryOption(animalData.deliveryOption || DELIVERY_OPTIONS[0].id);
+
+    const contactPhone = animalData.phone || '';
+    const waPhone = animalData.whatsapp || '';
+    const isSamePhone = !waPhone || phonesMatch(contactPhone, waPhone);
+    setPhone(contactPhone);
+    setSameAsContact(isSamePhone);
+    setWhatsapp(isSamePhone ? '' : waPhone);
+    setDescription(animalData.description || '');
+
+    if (
+      typeof animalData.lat === 'number' &&
+      typeof animalData.lng === 'number'
+    ) {
+      setCoords({ lat: animalData.lat, lng: animalData.lng });
+    }
+    setAreaName(animalData.areaName || initialLocation.areaName);
+  };
+
+  useEffect(() => {
+    if (!editAnimalId) {
+      return undefined;
+    }
+
+    let active = true;
+
+    fetchAnimalByIdApi(editAnimalId)
+      .then((animalData) => {
+        if (!active) return;
+        if (!animalData) {
+          setErrorMessage('Listing not found.');
+          return;
+        }
+        setLoadedEditAnimal(animalData);
+        populateFormFromAnimal(animalData);
+      })
+      .catch((err) => {
+        if (active) {
+          setErrorMessage(err?.message || 'Could not load listing details.');
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setIsLoadingEdit(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editAnimalId]);
+
+  const closeCropModal = () => {
+    setCropSource((prev) => {
+      if (prev?.isObjectUrl && prev.src) {
+        URL.revokeObjectURL(prev.src);
+      }
+      return null;
+    });
+  };
+
+  const handleFileChange = (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
 
     setErrorMessage('');
-    setIsCompressing(true);
-    try {
-      const compressed = await compressImageToBase64(file);
-      setPhotoBase64(compressed);
-    } catch (err) {
-      setErrorMessage(err?.message || 'Could not process the selected image.');
-    } finally {
-      setIsCompressing(false);
-      event.target.value = '';
-    }
+    const objectUrl = URL.createObjectURL(file);
+    setCropSource((prev) => {
+      if (prev?.isObjectUrl && prev.src) {
+        URL.revokeObjectURL(prev.src);
+      }
+      return { src: objectUrl, isObjectUrl: true };
+    });
+    event.target.value = '';
   };
 
   const handleCreateNewCategory = async () => {
@@ -212,6 +296,17 @@ export default function AddItemScreen({
   };
 
   const handleDiscard = () => {
+    setErrorMessage('');
+    setSearchQuery('');
+    setIsLocationSearchOpen(false);
+    setSearchResults([]);
+    setSearchAttempted(false);
+
+    if (isEditMode && loadedEditAnimal) {
+      populateFormFromAnimal(loadedEditAnimal);
+      return;
+    }
+
     setPhotoBase64('');
     setBreedName('');
     setCategory(defaultCategory);
@@ -227,11 +322,6 @@ export default function AddItemScreen({
     setDescription('');
     setCoords({ lat: initialLocation.lat, lng: initialLocation.lng });
     setAreaName(initialLocation.areaName);
-    setSearchQuery('');
-    setIsLocationSearchOpen(false);
-    setSearchResults([]);
-    setSearchAttempted(false);
-    setErrorMessage('');
   };
 
   const handleSubmit = async (event) => {
@@ -282,9 +372,16 @@ export default function AddItemScreen({
     if (!isOTPAllow) {
       setIsPublishingDirect(true);
       try {
-        await onSubmitListing(listingPayload, '1234');
+        if (isEditMode && onUpdateListing) {
+          await onUpdateListing(editAnimalId, listingPayload, '1234');
+        } else {
+          await onSubmitListing(listingPayload, '1234');
+        }
       } catch (err) {
-        setErrorMessage(err?.message || 'Failed to publish listing.');
+        setErrorMessage(
+          err?.message ||
+            (isEditMode ? 'Failed to update listing.' : 'Failed to publish listing.')
+        );
       } finally {
         setIsPublishingDirect(false);
       }
@@ -333,7 +430,7 @@ export default function AddItemScreen({
       <button
         type="submit"
         form="post-animal-form"
-        disabled={isCompressing || isPublishingDirect}
+        disabled={isPublishingDirect || isLoadingEdit}
         className={`inline-flex items-center justify-center gap-1.5 rounded-full bg-[#2D5A3D] font-bold text-white shadow-sm transition-colors hover:bg-[#22462F] active:scale-[0.98] disabled:opacity-60 ${
           isMobileBar ? 'min-h-[44px] flex-[1.4] px-4 text-xs' : 'min-h-[40px] px-5 text-xs sm:text-sm'
         }`}
@@ -343,7 +440,15 @@ export default function AddItemScreen({
         ) : (
           <Check className="h-4 w-4" />
         )}
-        <span>{isPublishingDirect ? 'Publishing…' : 'Publish'}</span>
+        <span>
+          {isPublishingDirect
+            ? isEditMode
+              ? 'Saving…'
+              : 'Publishing…'
+            : isEditMode
+            ? 'Save Changes'
+            : 'Publish'}
+        </span>
       </button>
     </div>
   );
@@ -351,16 +456,25 @@ export default function AddItemScreen({
   return (
     <>
       <SubpageHeader
-        title="Post Animal Listing"
-        subtitle="No login required • Ready in 1 step"
+        title={isEditMode ? 'Edit Animal Listing' : 'Post Animal Listing'}
+        subtitle={
+          isEditMode
+            ? 'Update listing details • Preloaded from server'
+            : 'No login required • Ready in 1 step'
+        }
         onBack={onCancel}
         rightContent={renderActionButtons(false)}
       />
 
-      <div
-        style={isKeyboardOpen ? { paddingBottom: `${keyboardHeight + 32}px` } : undefined}
-        className="mx-auto w-full max-w-[1640px] px-3 pt-5 pb-24 sm:px-6 sm:py-7 lg:px-8"
-      >
+      <div className="mx-auto w-full max-w-[1640px] px-3 pt-5 pb-28 sm:px-6 sm:py-7 lg:px-8">
+        {isLoadingEdit ? (
+          <div className="flex min-h-[45vh] flex-col items-center justify-center gap-3 rounded-3xl border border-[#E5DEC9] bg-white p-8">
+            <Loader2 className="h-8 w-8 animate-spin text-[#2D5A3D]" />
+            <p className="text-sm font-semibold text-[#5F6C72]">
+              Loading listing details…
+            </p>
+          </div>
+        ) : (
         <form id="post-animal-form" onSubmit={handleSubmit} className="space-y-5">
           {errorMessage && (
             <div
@@ -417,12 +531,22 @@ export default function AddItemScreen({
                       alt="Selected animal preview"
                       className="h-full w-full object-contain"
                     />
-                    {/* Mobile: 2 explicit replace actions (Camera + Gallery) */}
-                    <div className="absolute right-3 bottom-3 flex items-center gap-2 sm:hidden">
+                    {/* Mobile: Crop/Zoom + Camera + Gallery */}
+                    <div className="absolute right-3 bottom-3 flex items-center gap-1.5 sm:hidden">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCropSource({ src: photoBase64, isObjectUrl: false })
+                        }
+                        className="inline-flex min-h-[38px] items-center gap-1 rounded-full bg-white/95 px-3 py-1.5 text-xs font-bold text-[#1F2933] shadow-md backdrop-blur-xs active:scale-[0.98]"
+                      >
+                        <Crop className="h-3.5 w-3.5 text-[#2D5A3D]" />
+                        <span>Crop</span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => cameraInputRef.current?.click()}
-                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[#2D5A3D]/95 px-3 py-1.5 text-xs font-bold text-white shadow-md backdrop-blur-xs active:scale-[0.98]"
+                        className="inline-flex min-h-[38px] items-center gap-1 rounded-full bg-[#2D5A3D]/95 px-3 py-1.5 text-xs font-bold text-white shadow-md backdrop-blur-xs active:scale-[0.98]"
                       >
                         <Camera className="h-3.5 w-3.5" />
                         <span>Camera</span>
@@ -430,98 +554,87 @@ export default function AddItemScreen({
                       <button
                         type="button"
                         onClick={() => galleryInputRef.current?.click()}
-                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[#1F2933]/90 px-3 py-1.5 text-xs font-bold text-white shadow-md backdrop-blur-xs active:scale-[0.98]"
+                        className="inline-flex min-h-[38px] items-center gap-1 rounded-full bg-[#1F2933]/90 px-3 py-1.5 text-xs font-bold text-white shadow-md backdrop-blur-xs active:scale-[0.98]"
                       >
                         <ImagePlus className="h-3.5 w-3.5" />
                         <span>Gallery</span>
                       </button>
                     </div>
-                    {/* Desktop: Replace Photo */}
-                    <button
-                      type="button"
-                      onClick={() => galleryInputRef.current?.click()}
-                      className="absolute right-3 bottom-3 hidden min-h-[40px] items-center gap-1.5 rounded-full bg-[#1F2933]/85 px-3.5 py-1.5 text-xs font-bold text-white shadow-md backdrop-blur-xs transition-colors hover:bg-[#1F2933] sm:inline-flex"
-                    >
-                      <RefreshCw className="h-3.5 w-3.5" />
-                      <span>Replace Photo</span>
-                    </button>
+                    {/* Desktop: Crop / Zoom + Replace Photo */}
+                    <div className="absolute right-3 bottom-3 hidden items-center gap-2 sm:flex">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCropSource({ src: photoBase64, isObjectUrl: false })
+                        }
+                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-white/95 px-3.5 py-1.5 text-xs font-bold text-[#1F2933] shadow-md backdrop-blur-xs transition-colors hover:bg-white"
+                      >
+                        <Crop className="h-3.5 w-3.5 text-[#2D5A3D]" />
+                        <span>Crop / Zoom</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => galleryInputRef.current?.click()}
+                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[#1F2933]/85 px-3.5 py-1.5 text-xs font-bold text-white shadow-md backdrop-blur-xs transition-colors hover:bg-[#1F2933]"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        <span>Replace Photo</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               ) : (
                 <>
                   {/* Mobile View: 2 explicit options — Capture Camera & Choose Gallery */}
                   <div className="animated-photo-frame mt-4 flex min-h-[220px] w-full flex-col items-center justify-center gap-4 rounded-2xl border-2 border-dashed border-[#B7C7BA] p-5 text-center sm:hidden">
-                    {isCompressing ? (
-                      <>
-                        <Loader2 className="h-9 w-9 animate-spin text-[#2D5A3D]" />
-                        <p className="text-sm font-bold text-[#2D5A3D]">
-                          Compressing photo…
-                        </p>
-                      </>
-                    ) : (
-                      <>
-                        <div className="rounded-2xl bg-white/90 px-4 py-2 backdrop-blur-xs">
-                          <p className="text-sm font-bold text-[#1F2933]">
-                            Add Animal Photo
-                          </p>
-                          <p className="mt-0.5 text-[11px] font-medium text-[#5F6C72]">
-                            Full photo fits cleanly without cropping
-                          </p>
-                        </div>
+                    <div className="rounded-2xl bg-white/90 px-4 py-2 backdrop-blur-xs">
+                      <p className="text-sm font-bold text-[#1F2933]">
+                        Add Animal Photo
+                      </p>
+                      <p className="mt-0.5 text-[11px] font-medium text-[#5F6C72]">
+                        Crop &amp; zoom neatly for the 4:3 card
+                      </p>
+                    </div>
 
-                        <div className="grid w-full max-w-xs grid-cols-2 gap-3">
-                          <button
-                            type="button"
-                            onClick={() => cameraInputRef.current?.click()}
-                            className="flex min-h-[54px] flex-col items-center justify-center gap-1.5 rounded-2xl bg-[#2D5A3D] px-3 py-3 text-xs font-bold text-white shadow-sm active:scale-[0.98]"
-                          >
-                            <Camera className="h-5 w-5" />
-                            <span>Take Photo</span>
-                          </button>
+                    <div className="grid w-full max-w-xs grid-cols-2 gap-3">
+                      <button
+                        type="button"
+                        onClick={() => cameraInputRef.current?.click()}
+                        className="flex min-h-[54px] flex-col items-center justify-center gap-1.5 rounded-2xl bg-[#2D5A3D] px-3 py-3 text-xs font-bold text-white shadow-sm active:scale-[0.98]"
+                      >
+                        <Camera className="h-5 w-5" />
+                        <span>Take Photo</span>
+                      </button>
 
-                          <button
-                            type="button"
-                            onClick={() => galleryInputRef.current?.click()}
-                            className="flex min-h-[54px] flex-col items-center justify-center gap-1.5 rounded-2xl border border-[#D8CFBE] bg-white px-3 py-3 text-xs font-bold text-[#1F2933] shadow-sm active:scale-[0.98]"
-                          >
-                            <ImagePlus className="h-5 w-5 text-[#2D5A3D]" />
-                            <span>From Gallery</span>
-                          </button>
-                        </div>
-                      </>
-                    )}
+                      <button
+                        type="button"
+                        onClick={() => galleryInputRef.current?.click()}
+                        className="flex min-h-[54px] flex-col items-center justify-center gap-1.5 rounded-2xl border border-[#D8CFBE] bg-white px-3 py-3 text-xs font-bold text-[#1F2933] shadow-sm active:scale-[0.98]"
+                      >
+                        <ImagePlus className="h-5 w-5 text-[#2D5A3D]" />
+                        <span>From Gallery</span>
+                      </button>
+                    </div>
                   </div>
 
                   {/* Desktop View */}
                   <button
                     type="button"
                     onClick={() => galleryInputRef.current?.click()}
-                    disabled={isCompressing}
                     className="animated-photo-frame mt-4 hidden min-h-[240px] w-full flex-1 flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-[#B7C7BA] p-6 text-center transition-all hover:border-[#2D5A3D] active:scale-[0.99] sm:flex"
                   >
-                    {isCompressing ? (
-                      <>
-                        <Loader2 className="h-9 w-9 animate-spin text-[#2D5A3D]" />
-                        <p className="text-sm font-bold text-[#2D5A3D]">
-                          Compressing photo…
-                        </p>
-                      </>
-                    ) : (
-                      <>
-                        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/95 text-[#2D5A3D] shadow-sm">
-                          <Camera className="h-7 w-7" />
-                        </div>
-                        <div className="rounded-2xl bg-white/85 px-4 py-2 backdrop-blur-xs">
-                          <p className="text-sm font-bold text-[#1F2933]">
-                            Tap to capture or choose photo
-                          </p>
-                          <p className="mt-0.5 flex items-center justify-center gap-1 text-xs text-[#5F6C72]">
-                            <ImagePlus className="h-3.5 w-3.5" />
-                            <span>Full photo fits cleanly without cropping</span>
-                          </p>
-                        </div>
-                      </>
-                    )}
+                    <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/95 text-[#2D5A3D] shadow-sm">
+                      <Camera className="h-7 w-7" />
+                    </div>
+                    <div className="rounded-2xl bg-white/85 px-4 py-2 backdrop-blur-xs">
+                      <p className="text-sm font-bold text-[#1F2933]">
+                        Tap to capture or choose photo
+                      </p>
+                      <p className="mt-0.5 flex items-center justify-center gap-1 text-xs text-[#5F6C72]">
+                        <ImagePlus className="h-3.5 w-3.5" />
+                        <span>Crop &amp; zoom neatly for the 4:3 card</span>
+                      </p>
+                    </div>
                   </button>
                 </>
               )}
@@ -1013,13 +1126,26 @@ export default function AddItemScreen({
             </div>
           </div>
         </form>
+        )}
       </div>
 
       {/* Mobile Sticky Bottom Action Bar */}
-      {!isKeyboardOpen && (
+      {!isKeyboardOpen && !isLoadingEdit && (
         <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#E5DEC9] bg-white/95 px-3 py-3 backdrop-blur-md sm:hidden">
           {renderActionButtons(true)}
         </div>
+      )}
+
+      {/* Photo Crop & Zoom Modal */}
+      {cropSource?.src && (
+        <PhotoCropModal
+          imageSrc={cropSource.src}
+          onApply={(croppedDataUrl) => {
+            setPhotoBase64(croppedDataUrl);
+            closeCropModal();
+          }}
+          onClose={closeCropModal}
+        />
       )}
 
       {/* Searchable Multi-Column Category Picker Modal */}
@@ -1035,16 +1161,20 @@ export default function AddItemScreen({
         onClose={() => setIsCategoryModalOpen(false)}
       />
 
-      {/* Contact Phone OTP Verification Modal before Publishing */}
+      {/* Contact Phone OTP Verification Modal before Publishing / Saving */}
       {pendingListing && (
         <OtpVerificationModal
-          title="Verify Phone to Publish"
+          title={isEditMode ? 'Verify Phone to Save' : 'Verify Phone to Publish'}
           description="We sent a 4-digit verification OTP to your Contact Phone number."
           phone={pendingListing.phone}
-          confirmLabel="Verify & Publish"
+          confirmLabel={isEditMode ? 'Verify & Save' : 'Verify & Publish'}
           confirmTone="primary"
           onVerified={async (otp) => {
-            await onSubmitListing(pendingListing, otp);
+            if (isEditMode && onUpdateListing) {
+              await onUpdateListing(editAnimalId, pendingListing, otp);
+            } else {
+              await onSubmitListing(pendingListing, otp);
+            }
             setPendingListing(null);
           }}
           onClose={() => setPendingListing(null)}

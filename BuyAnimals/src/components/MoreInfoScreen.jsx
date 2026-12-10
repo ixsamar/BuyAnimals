@@ -9,6 +9,7 @@ import {
   MessageCircle,
   MessageSquareText,
   Package,
+  Pencil,
   Phone,
   Share2,
   ShieldAlert,
@@ -75,6 +76,7 @@ export default function MoreInfoScreen({
   userLocationName,
   onBack,
   onSelectAnimal,
+  onEdit,
   onDelete,
   onReport,
 }) {
@@ -125,8 +127,8 @@ export default function MoreInfoScreen({
     if (typeof navigator !== 'undefined' && navigator.share) {
       try {
         await navigator.share({
-          title: `${animal.breedName} — BuyAnimals`,
-          text: `Check out this ${animal.breedName} (${priceLabel}) on BuyAnimals`,
+          title: animal.breedName,
+          text: animal.breedName,
           url: currentUrl,
         });
         return;
@@ -239,6 +241,20 @@ export default function MoreInfoScreen({
               <span className="hidden sm:inline">Report</span>
             </button>
 
+            {/* Owner-only Edit Button (left of Delete) */}
+            {isListingOwner && onEdit && (
+              <button
+                type="button"
+                onClick={() => onEdit(animal)}
+                aria-label="Edit listing"
+                title="Edit listing"
+                className="inline-flex h-10 w-10 items-center justify-center gap-1.5 rounded-full border border-[#2D5A3D]/40 bg-[#EAF2EC] text-xs font-bold text-[#2D5A3D] shadow-xs transition-colors hover:bg-[#DCEBDD] sm:w-auto sm:px-3.5 sm:text-sm"
+              >
+                <Pencil className="h-4 w-4 shrink-0" />
+                <span className="hidden sm:inline">Edit</span>
+              </button>
+            )}
+
             {/* Delete Button (icon-only on mobile) */}
             <button
               type="button"
@@ -282,10 +298,10 @@ export default function MoreInfoScreen({
                 className="aspect-[4/3] w-full object-contain lg:max-h-[580px]"
               />
               <span
-                className={`absolute top-4 left-4 inline-flex items-center rounded-full px-4 py-1.5 text-sm font-extrabold shadow-md ${
+                className={`absolute top-4 left-4 inline-flex items-center rounded-full border px-4 py-1.5 text-sm font-extrabold shadow-md backdrop-blur-sm ${
                   isFree
-                    ? 'bg-[#1F6E43] text-white'
-                    : 'bg-[#1F2933]/90 text-[#FAF7F2] backdrop-blur-xs'
+                    ? 'border-white/35 bg-[#1F6E43]/55 text-white drop-shadow-xs'
+                    : 'border-white/30 bg-[#1F2933]/55 text-white drop-shadow-xs'
                 }`}
               >
                 {priceLabel}
@@ -307,13 +323,13 @@ export default function MoreInfoScreen({
                 </span>
               </div>
 
-              <h2 className="mt-3 text-2xl font-extrabold tracking-tight text-[#1F2933] sm:text-3xl">
+              <h2 className="mt-3 text-lg font-extrabold tracking-tight text-[#1F2933] sm:text-2xl lg:text-3xl">
                 {animal.breedName}
               </h2>
 
-              <div className="mt-2 flex items-baseline gap-2">
+              <div className="mt-1.5 flex items-baseline gap-2 sm:mt-2">
                 <span
-                  className={`text-2xl font-extrabold ${
+                  className={`text-lg font-extrabold sm:text-2xl ${
                     isFree ? 'text-[#1F6E43]' : 'text-[#2D5A3D]'
                   }`}
                 >

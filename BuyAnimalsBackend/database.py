@@ -176,6 +176,13 @@ def init_db() -> None:
             updated_at TEXT NOT NULL
         )
         """,
+        """
+        CREATE TABLE IF NOT EXISTS app_metrics (
+            metric_key TEXT PRIMARY KEY,
+            metric_value BIGINT NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL
+        )
+        """,
     ]
 
     with get_db() as conn:
@@ -239,6 +246,46 @@ def init_db() -> None:
 def normalize_phone_key(phone: str) -> str:
     digits = "".join(ch for ch in str(phone or "") if ch.isdigit())
     return digits[-10:] if len(digits) >= 10 else digits
+
+
+def record_api_metrics(month_key: str, response_bytes: int) -> None:
+    """Increment total API calls, monthly API calls, and monthly outbound bytes."""
+    now_iso = utc_now_iso()
+    entries = [
+        ("api_calls_total", 1),
+        (f"api_calls_{month_key}", 1),
+        (f"api_bytes_{month_key}", max(0, int(response_bytes))),
+    ]
+    with get_db() as conn:
+        for metric_key, delta in entries:
+            conn.execute(
+                """
+                INSERT INTO app_metrics (metric_key, metric_value, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(metric_key) DO UPDATE SET
+                    metric_value = app_metrics.metric_value + excluded.metric_value,
+                    updated_at = excluded.updated_at
+                """,
+                (metric_key, delta, now_iso),
+            )
+
+
+def get_api_metrics(conn: DbConnection, month_key: str) -> dict[str, int]:
+    keys = (
+        "api_calls_total",
+        f"api_calls_{month_key}",
+        f"api_bytes_{month_key}",
+    )
+    rows = conn.execute(
+        "SELECT metric_key, metric_value FROM app_metrics WHERE metric_key IN (?, ?, ?)",
+        keys,
+    ).fetchall()
+    values = {r["metric_key"]: int(r["metric_value"] or 0) for r in rows}
+    return {
+        "apiCallsTotal": values.get("api_calls_total", 0),
+        "apiCallsMonth": values.get(f"api_calls_{month_key}", 0),
+        "apiBandwidthBytesMonth": values.get(f"api_bytes_{month_key}", 0),
+    }
 
 
 def store_data_url_image(conn: DbConnection, image_input: str) -> str:

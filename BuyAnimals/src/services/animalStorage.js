@@ -43,11 +43,33 @@ export async function fetchAnimals() {
 }
 
 /**
- * Create a new animal listing in SQLite (with OTP verification).
+ * Fetch a single animal listing by ID from backend API.
+ */
+export async function fetchAnimalByIdApi(id) {
+  const data = await apiRequest(`/api/animals/${encodeURIComponent(id)}`);
+  return data?.animal || null;
+}
+
+/**
+ * Create a new animal listing in SQLite/PostgreSQL (with optional OTP check).
  */
 export async function createAnimalApi(listing, otp) {
   const data = await apiRequest('/api/animals', {
     method: 'POST',
+    body: JSON.stringify({
+      ...listing,
+      otp,
+    }),
+  });
+  return data?.animal;
+}
+
+/**
+ * Update an existing animal listing by ID via backend API.
+ */
+export async function updateAnimalApi(id, listing, otp) {
+  const data = await apiRequest(`/api/animals/${encodeURIComponent(id)}`, {
+    method: 'PUT',
     body: JSON.stringify({
       ...listing,
       otp,
@@ -281,9 +303,67 @@ export function calculateDistanceKm(lat1, lon1, lat2, lon2) {
   return R * c;
 }
 
+export const MAX_IMAGE_UPLOAD_BYTES = 110 * 1024; // ~110 KB target without visible quality loss
+
+export function toShortEditId(id) {
+  const str = String(id || '').trim();
+  return str.startsWith('animal-') ? str.slice('animal-'.length) : str;
+}
+
+export function resolveListingIdFromSlug(slug) {
+  const clean = String(slug || '').trim();
+  if (!clean) return '';
+  if (clean.startsWith('animal-') || clean.startsWith('sample-')) {
+    return clean;
+  }
+  return /^[a-f0-9]{8,20}$/i.test(clean) ? `animal-${clean}` : clean;
+}
+
+function estimateDataUrlBytes(dataUrl) {
+  const commaIdx = String(dataUrl || '').indexOf(',');
+  if (commaIdx === -1) return 0;
+  return Math.round(((dataUrl.length - commaIdx - 1) * 3) / 4);
+}
+
+/**
+ * Compress an HTML5 canvas into a crisp JPEG data URL under targetMaxBytes
+ * while preserving high visual quality (steps quality gently before resizing).
+ */
+export function compressCanvasToTargetSize(
+  canvas,
+  { targetMaxBytes = MAX_IMAGE_UPLOAD_BYTES } = {}
+) {
+  const qualitySteps = [0.86, 0.80, 0.74, 0.68, 0.64];
+  let bestUrl = '';
+
+  for (const q of qualitySteps) {
+    bestUrl = canvas.toDataURL('image/jpeg', q);
+    if (estimateDataUrlBytes(bestUrl) <= targetMaxBytes) {
+      return bestUrl;
+    }
+  }
+
+  // Only scale down slightly if a very dense photo still exceeds targetMaxBytes
+  const scaledCanvas = document.createElement('canvas');
+  scaledCanvas.width = Math.max(1, Math.round(canvas.width * 0.85));
+  scaledCanvas.height = Math.max(1, Math.round(canvas.height * 0.85));
+  const ctx = scaledCanvas.getContext('2d');
+  if (ctx) {
+    ctx.drawImage(canvas, 0, 0, scaledCanvas.width, scaledCanvas.height);
+    for (const q of [0.76, 0.70, 0.64]) {
+      bestUrl = scaledCanvas.toDataURL('image/jpeg', q);
+      if (estimateDataUrlBytes(bestUrl) <= targetMaxBytes) {
+        return bestUrl;
+      }
+    }
+  }
+
+  return bestUrl;
+}
+
 /**
  * Compress an uploaded image File into a base64 JPEG Data URL
- * using an HTML5 canvas (max width 800px, quality 0.7).
+ * targeting <= 110 KB with minimal quality loss.
  */
 export function compressImageToBase64(file) {
   return new Promise((resolve, reject) => {
@@ -322,7 +402,7 @@ export function compressImageToBase64(file) {
         ctx.fillRect(0, 0, targetWidth, targetHeight);
         ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
 
-        const base64 = canvas.toDataURL('image/jpeg', 0.7);
+        const base64 = compressCanvasToTargetSize(canvas);
         resolve(base64);
       };
       img.src = event.target?.result;
