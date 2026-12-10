@@ -10,19 +10,9 @@ export const DELIVERY_OPTIONS = [
     hint: 'Buyer arranges pickup & transport',
   },
   {
-    id: 'Paid Local Delivery',
-    label: 'Paid Local Delivery',
-    hint: 'Delivery with transport charges',
-  },
-  {
-    id: 'Shared Transport Split',
-    label: 'Shared Transport Split',
-    hint: 'Transport cost split 50/50',
-  },
-  {
-    id: 'Farm Pickup Only',
-    label: 'Farm Pickup Only',
-    hint: 'Collect directly at seller farm',
+    id: 'Other (Will Discuss in Call)',
+    label: 'Other (Will Discuss in Call)',
+    hint: 'Confirm delivery terms over phone',
   },
 ];
 

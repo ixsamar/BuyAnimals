@@ -691,7 +691,7 @@ export default function AddItemScreen({
                   </div>
                 </div>
 
-                {/* Row 3: Delivery Options (5 options) */}
+                {/* Row 3: Delivery Options (3 options) */}
                 <div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="flex items-center gap-1.5 text-xs font-bold tracking-wide text-[#1F2933] uppercase">
@@ -703,7 +703,7 @@ export default function AddItemScreen({
                     </span>
                   </div>
 
-                  <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                  <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
                     {DELIVERY_OPTIONS.map((opt) => {
                       const isSelected = deliveryOption === opt.id;
                       return (
