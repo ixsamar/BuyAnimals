@@ -48,47 +48,48 @@ function parseRouteFromBrowser() {
   const lowerPath = rawPath.toLowerCase();
   const params = new URLSearchParams(window.location.search);
   const legacyListingId = params.get('listing');
+  const categoryParam = params.get('category')?.trim() || 'All';
 
   if (lowerPath === '/postanimallisting') {
-    return { screen: 'add', animalId: null };
+    return { screen: 'add', animalId: null, category: 'All' };
   }
   if (lowerPath.startsWith('/edit/')) {
     const slug = decodeURIComponent(rawPath.slice('/edit/'.length));
     const resolved = resolveListingIdFromSlug(slug);
     if (resolved) {
-      return { screen: 'add', animalId: resolved };
+      return { screen: 'add', animalId: resolved, category: 'All' };
     }
   }
   if (lowerPath.startsWith('/postanimallisting/')) {
     const slug = decodeURIComponent(rawPath.slice('/postanimallisting/'.length));
     const resolved = resolveListingIdFromSlug(slug);
     if (resolved) {
-      return { screen: 'add', animalId: resolved };
+      return { screen: 'add', animalId: resolved, category: 'All' };
     }
   }
   if (lowerPath === '/dashboard') {
-    return { screen: 'dashboard', animalId: null };
+    return { screen: 'dashboard', animalId: null, category: 'All' };
   }
   if (lowerPath === '/profile') {
-    return { screen: 'profile', animalId: null };
+    return { screen: 'profile', animalId: null, category: 'All' };
   }
   if (lowerPath === '/privacypolicy') {
-    return { screen: 'privacy', animalId: null };
+    return { screen: 'privacy', animalId: null, category: 'All' };
   }
   if (lowerPath === '/termsandconditions') {
-    return { screen: 'terms', animalId: null };
+    return { screen: 'terms', animalId: null, category: 'All' };
   }
   if (lowerPath.startsWith('/listing/')) {
     const id = decodeURIComponent(rawPath.slice('/listing/'.length));
     if (id) {
-      return { screen: 'detail', animalId: id };
+      return { screen: 'detail', animalId: id, category: 'All' };
     }
   }
   if (legacyListingId) {
-    return { screen: 'detail', animalId: legacyListingId };
+    return { screen: 'detail', animalId: legacyListingId, category: 'All' };
   }
 
-  return { screen: 'home', animalId: null };
+  return { screen: 'home', animalId: null, category: categoryParam };
 }
 
 function buildPathnameForScreen(screen, animalId) {
@@ -122,7 +123,9 @@ export default function App() {
   const [isLoadingData, setIsLoadingData] = useState(true);
   const [apiError, setApiError] = useState('');
   const [userProfile, setUserProfile] = useState(null);
-  const [selectedCategory, setSelectedCategory] = useState('All');
+  const [selectedCategory, setSelectedCategory] = useState(
+    () => initialRoute.category || 'All'
+  );
   const [currentPage, setCurrentPage] = useState(1);
 
   // Screens: 'home' | 'detail' | 'add' | 'profile' | 'dashboard' | 'privacy' | 'terms'
@@ -160,6 +163,9 @@ export default function App() {
       const url = new URL(window.location.href);
       url.pathname = nextPath;
       url.searchParams.delete('listing');
+      if (screen !== 'home') {
+        url.searchParams.delete('category');
+      }
 
       if (url.toString() !== window.location.href) {
         if (replace) {
@@ -425,6 +431,15 @@ export default function App() {
   const handleSelectCategory = (category) => {
     setSelectedCategory(category);
     setCurrentPage(1);
+    if (typeof window !== 'undefined' && activeScreen === 'home') {
+      const url = new URL(window.location.href);
+      if (category && category !== 'All') {
+        url.searchParams.set('category', category);
+      } else {
+        url.searchParams.delete('category');
+      }
+      window.history.replaceState({ screen: 'home', animalId: null }, '', url.toString());
+    }
   };
 
   const handleCreateCategory = async (name) => {
@@ -605,6 +620,28 @@ export default function App() {
       : activeScreen === 'profile' && !isLoadingData && !userProfile
       ? 'home'
       : activeScreen;
+
+  // Keep page <title> synced cleanly for search & browser tabs
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (resolvedScreen === 'detail' && selectedAnimal) {
+      document.title = selectedAnimal.breedName;
+    } else if (resolvedScreen === 'add') {
+      document.title = selectedAnimalId
+        ? 'Edit Listing — BuyAnimals'
+        : 'Post Animal Listing — BuyAnimals';
+    } else if (resolvedScreen === 'dashboard') {
+      document.title = 'Dashboard — BuyAnimals';
+    } else if (resolvedScreen === 'privacy') {
+      document.title = 'Privacy Policy — BuyAnimals';
+    } else if (resolvedScreen === 'terms') {
+      document.title = 'Terms & Conditions — BuyAnimals';
+    } else if (selectedCategory && selectedCategory !== 'All') {
+      document.title = `${selectedCategory} — BuyAnimals`;
+    } else {
+      document.title = 'BuyAnimals';
+    }
+  }, [resolvedScreen, selectedAnimal, selectedAnimalId, selectedCategory]);
 
   return (
     <div className="flex min-h-screen flex-col bg-[#FAF7F2] text-[#1F2933]">

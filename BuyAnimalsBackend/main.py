@@ -928,13 +928,116 @@ def get_animal_og_image(animal_id: str):
     )
 
 
-def _inject_og_meta(html_text: str, meta_block: str) -> str:
+def _replace_block(
+    html_text: str, start_marker: str, end_marker: str, block: str
+) -> str:
     pattern = re.compile(
-        r"<!-- OG_META_START -->.*?<!-- OG_META_END -->", re.DOTALL
+        f"{re.escape(start_marker)}.*?{re.escape(end_marker)}", re.DOTALL
     )
     if pattern.search(html_text):
-        return pattern.sub(lambda _m: meta_block, html_text, count=1)
-    return html_text.replace("</head>", f"{meta_block}\n</head>", 1)
+        return pattern.sub(lambda _m: block, html_text, count=1)
+    return html_text.replace("</head>", f"{block}\n</head>", 1)
+
+
+def _inject_og_meta(html_text: str, meta_block: str) -> str:
+    return _replace_block(
+        html_text, "<!-- OG_META_START -->", "<!-- OG_META_END -->", meta_block
+    )
+
+
+def _inject_seo_meta(html_text: str, seo_block: str) -> str:
+    return _replace_block(
+        html_text, "<!-- SEO_META_START -->", "<!-- SEO_META_END -->", seo_block
+    )
+
+
+def _safe_json_ld(data: dict) -> str:
+    return json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
+
+
+def _inject_crawler_fallback(html_text: str, fallback_html: str) -> str:
+    return html_text.replace(
+        '<div id="root"></div>',
+        f'<div id="root"><noscript>{fallback_html}</noscript></div>',
+        1,
+    )
+
+
+@app.get("/robots.txt")
+def get_robots_txt(request: Request):
+    base_url = _get_base_url(request)
+    content = (
+        "User-agent: *\n"
+        "Allow: /\n"
+        "Disallow: /api/\n"
+        "Disallow: /dashboard\n"
+        "Disallow: /Profile\n"
+        "Disallow: /Edit/\n"
+        f"Sitemap: {base_url}/sitemap.xml\n"
+    )
+    return Response(content=content, media_type="text/plain; charset=utf-8")
+
+
+@app.get("/sitemap.xml")
+def get_sitemap_xml(request: Request):
+    base_url = _get_base_url(request)
+    today_date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+    with get_db() as conn:
+        merged_categories, _ = _get_merged_categories(conn)
+        animal_rows = conn.execute(
+            "SELECT id, updated_at, created_at FROM animals WHERE is_reported = 0 ORDER BY is_user_created DESC, created_at DESC"
+        ).fetchall()
+
+    urls: list[tuple[str, str, str, str]] = [
+        (f"{base_url}/", today_date, "daily", "1.0"),
+        (f"{base_url}/PostAnimalListing", today_date, "weekly", "0.8"),
+        (f"{base_url}/PrivacyPolicy", today_date, "monthly", "0.3"),
+        (f"{base_url}/TermsAndConditions", today_date, "monthly", "0.3"),
+    ]
+
+    for cat in merged_categories:
+        cat_id = cat.get("id") or ""
+        if cat_id and cat_id != "All":
+            urls.append(
+                (
+                    f"{base_url}/?category={quote(cat_id, safe='')}",
+                    today_date,
+                    "daily",
+                    "0.8",
+                )
+            )
+
+    for row in animal_rows:
+        lastmod_raw = row["updated_at"] or row["created_at"] or today_date
+        lastmod = str(lastmod_raw)[:10] if len(str(lastmod_raw)) >= 10 else today_date
+        urls.append(
+            (
+                f"{base_url}/Listing/{quote(row['id'], safe='')}",
+                lastmod,
+                "daily",
+                "0.9",
+            )
+        )
+
+    xml_items = []
+    for loc, lastmod, changefreq, priority in urls:
+        xml_items.append(
+            "  <url>\n"
+            f"    <loc>{html.escape(loc)}</loc>\n"
+            f"    <lastmod>{html.escape(lastmod)}</lastmod>\n"
+            f"    <changefreq>{changefreq}</changefreq>\n"
+            f"    <priority>{priority}</priority>\n"
+            "  </url>"
+        )
+
+    xml_body = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        + "\n".join(xml_items)
+        + "\n</urlset>\n"
+    )
+    return Response(content=xml_body, media_type="application/xml; charset=utf-8")
 
 
 assets_dir = FRONTEND_DIST_DIR / "assets"
@@ -962,53 +1065,202 @@ def serve_frontend(full_path: str, request: Request):
             base_url = _get_base_url(request)
             lower_path = full_path.strip("/").lower()
 
-            if lower_path.startswith("listing/"):
-                listing_id = full_path.strip("/").split("/", 1)[1]
-                with get_db() as conn:
-                    row = conn.execute(
-                        "SELECT id, breed_name, price, is_free, area_name FROM animals WHERE id = ?",
-                        (listing_id,),
-                    ).fetchone()
-                if row:
-                    breed_name = html.escape(row["breed_name"] or "Listing")
-                    is_free = bool(row["is_free"]) or int(row["price"] or 0) <= 0
-                    price_str = (
-                        "Free" if is_free else f"₹{int(row['price'] or 0):,}"
-                    )
-                    area_str = html.escape(row["area_name"] or "")
-                    desc = f"{price_str} • {area_str}" if area_str else price_str
-                    encoded_id = quote(row["id"], safe="")
-                    meta_block = (
-                        f"<title>{breed_name}</title>\n"
-                        f'    <meta property="og:type" content="website" />\n'
-                        f'    <meta property="og:title" content="{breed_name}" />\n'
-                        f'    <meta property="og:description" content="{html.escape(desc)}" />\n'
-                        f'    <meta property="og:url" content="{base_url}/Listing/{encoded_id}" />\n'
-                        f'    <meta property="og:image" content="{base_url}/api/og-image/animal/{encoded_id}?v=2" />\n'
-                        f'    <meta property="og:image:width" content="220" />\n'
-                        f'    <meta property="og:image:height" content="165" />\n'
-                        f'    <meta name="twitter:card" content="summary" />'
-                    )
-                    return HTMLResponse(
-                        content=_inject_og_meta(html_text, meta_block),
-                        status_code=200,
-                    )
+            with get_db() as conn:
+                merged_categories, _ = _get_merged_categories(conn)
+                category_names = [
+                    c["label"]
+                    for c in merged_categories
+                    if c.get("id") and c["id"] != "All"
+                ]
+
+                if lower_path.startswith("listing/"):
+                    listing_id = full_path.strip("/").split("/", 1)[1]
+                    row = _find_animal_row(conn, listing_id)
+                    if row:
+                        breed_name = row["breed_name"] or "Listing"
+                        category_name = row["category"] or "Animals"
+                        is_free = bool(row["is_free"]) or int(row["price"] or 0) <= 0
+                        price_num = 0 if is_free else int(row["price"] or 0)
+                        price_str = "Free" if is_free else f"₹{price_num:,}"
+                        area_str = row["area_name"] or ""
+                        desc_raw = row["description"] or ""
+                        og_desc = f"{price_str} • {area_str}" if area_str else price_str
+                        encoded_id = quote(row["id"], safe="")
+                        canonical_url = f"{base_url}/Listing/{encoded_id}"
+
+                        meta_block = (
+                            f"<title>{html.escape(breed_name)}</title>\n"
+                            f'    <meta property="og:type" content="website" />\n'
+                            f'    <meta property="og:title" content="{html.escape(breed_name)}" />\n'
+                            f'    <meta property="og:description" content="{html.escape(og_desc)}" />\n'
+                            f'    <meta property="og:url" content="{canonical_url}" />\n'
+                            f'    <meta property="og:image" content="{base_url}/api/og-image/animal/{encoded_id}?v=2" />\n'
+                            f'    <meta property="og:image:width" content="220" />\n'
+                            f'    <meta property="og:image:height" content="165" />\n'
+                            f'    <meta name="twitter:card" content="summary" />'
+                        )
+                        seo_desc = (
+                            f"{breed_name} ({category_name}) - {price_str}"
+                            + (f" near {area_str}" if area_str else "")
+                            + (f". {desc_raw}" if desc_raw else "")
+                        )
+                        seo_keywords = ", ".join(
+                            dict.fromkeys(
+                                [
+                                    breed_name,
+                                    category_name,
+                                    area_str,
+                                    "buyanimals",
+                                    "buy animals",
+                                    "buy",
+                                    "animals",
+                                ]
+                            )
+                        )
+                        product_ld = {
+                            "@context": "https://schema.org",
+                            "@type": "Product",
+                            "name": breed_name,
+                            "category": category_name,
+                            "description": seo_desc,
+                            "image": f"{base_url}/api/images/{row['image_url'].rsplit('/', 1)[-1]}"
+                            if (row["image_url"] or "").startswith("/api/images/")
+                            else f"{base_url}{row['image_url']}",
+                            "url": canonical_url,
+                            "offers": {
+                                "@type": "Offer",
+                                "priceCurrency": "INR",
+                                "price": price_num,
+                                "availability": "https://schema.org/InStock",
+                                "url": canonical_url,
+                            },
+                        }
+                        seo_block = (
+                            f'<link rel="canonical" href="{canonical_url}" />\n'
+                            '    <meta name="robots" content="index, follow, max-image-preview:large" />\n'
+                            f'    <meta name="description" content="{html.escape(seo_desc)}" />\n'
+                            f'    <meta name="keywords" content="{html.escape(seo_keywords)}" />\n'
+                            f'    <script type="application/ld+json">{_safe_json_ld(product_ld)}</script>'
+                        )
+                        fallback = (
+                            f"<h1>{html.escape(breed_name)}</h1>"
+                            f"<p>{html.escape(seo_desc)}</p>"
+                            f'<p><a href="{base_url}/">Browse more on BuyAnimals</a></p>'
+                        )
+                        page_html = _inject_og_meta(html_text, meta_block)
+                        page_html = _inject_seo_meta(page_html, seo_block)
+                        page_html = _inject_crawler_fallback(page_html, fallback)
+                        return HTMLResponse(content=page_html, status_code=200)
+
+                recent_rows = conn.execute(
+                    "SELECT id, breed_name, category, price, is_free, area_name "
+                    "FROM animals WHERE is_reported = 0 "
+                    "ORDER BY is_user_created DESC, created_at DESC LIMIT 30"
+                ).fetchall()
+
+            active_cat = request.query_params.get("category", "").strip()
+            canonical_home = (
+                f"{base_url}/?category={quote(active_cat, safe='')}"
+                if active_cat and active_cat != "All"
+                else f"{base_url}/"
+            )
+            page_title = f"{active_cat} — BuyAnimals" if active_cat and active_cat != "All" else "BuyAnimals"
 
             site_meta = (
-                "<title>BuyAnimals</title>\n"
+                f"<title>{html.escape(page_title)}</title>\n"
                 '    <meta property="og:type" content="website" />\n'
                 '    <meta property="og:title" content="BuyAnimals" />\n'
                 '    <meta property="og:description" content="Local pets &amp; livestock" />\n'
-                f'    <meta property="og:url" content="{base_url}/" />\n'
+                f'    <meta property="og:url" content="{canonical_home}" />\n'
                 f'    <meta property="og:image" content="{base_url}/api/og-image/site?v=2" />\n'
                 '    <meta property="og:image:width" content="180" />\n'
                 '    <meta property="og:image:height" content="180" />\n'
                 '    <meta name="twitter:card" content="summary" />'
             )
-            return HTMLResponse(
-                content=_inject_og_meta(html_text, site_meta),
-                status_code=200,
+
+            all_keywords = [
+                "buyanimals",
+                "buy animals",
+                "buy",
+                "animals",
+                "pets",
+                "livestock",
+                "adopt animals",
+                "free adoption",
+                "farm animals",
+                *category_names,
+            ]
+            home_desc = (
+                f"Buy, sell, and adopt {active_cat} nearby on BuyAnimals — direct local animal & livestock marketplace."
+                if active_cat and active_cat != "All"
+                else "BuyAnimals — Buy, sell, and adopt animals, pets, and livestock near you ("
+                + ", ".join(category_names[:12])
+                + ")."
             )
+            site_ld = {
+                "@context": "https://schema.org",
+                "@graph": [
+                    {
+                        "@type": "WebSite",
+                        "name": "BuyAnimals",
+                        "alternateName": ["Buy Animals", "BuyAnimals Marketplace"],
+                        "url": f"{base_url}/",
+                        "description": home_desc,
+                    },
+                    {
+                        "@type": "Organization",
+                        "name": "BuyAnimals",
+                        "url": f"{base_url}/",
+                        "logo": f"{base_url}/buyanimals-logo.png",
+                        "email": "gamyam.app.pvtltd@gmail.com",
+                    },
+                    {
+                        "@type": "ItemList",
+                        "name": f"{active_cat} Listings" if active_cat else "Nearby Animal Listings",
+                        "numberOfItems": len(recent_rows),
+                        "itemListElement": [
+                            {
+                                "@type": "ListItem",
+                                "position": idx + 1,
+                                "name": r["breed_name"],
+                                "url": f"{base_url}/Listing/{quote(r['id'], safe='')}",
+                            }
+                            for idx, r in enumerate(recent_rows[:15])
+                        ],
+                    },
+                ],
+            }
+            seo_robots = (
+                "noindex, nofollow"
+                if lower_path.startswith(("dashboard", "profile", "edit/"))
+                else "index, follow, max-image-preview:large"
+            )
+            home_seo_block = (
+                f'<link rel="canonical" href="{canonical_home}" />\n'
+                f'    <meta name="robots" content="{seo_robots}" />\n'
+                f'    <meta name="description" content="{html.escape(home_desc)}" />\n'
+                f'    <meta name="keywords" content="{html.escape(", ".join(dict.fromkeys(all_keywords)))}" />\n'
+                f'    <script type="application/ld+json">{_safe_json_ld(site_ld)}</script>'
+            )
+            cat_links = "".join(
+                f'<li><a href="/?category={quote(c, safe="")}">{html.escape(c)}</a></li>'
+                for c in category_names
+            )
+            listing_links = "".join(
+                f'<li><a href="/Listing/{quote(r["id"], safe="")}">{html.escape(r["breed_name"])} ({html.escape(r["category"])})</a></li>'
+                for r in recent_rows
+            )
+            home_fallback = (
+                f"<h1>BuyAnimals — Buy, Sell &amp; Adopt Animals Near You</h1>"
+                f"<p>{html.escape(home_desc)}</p>"
+                f"<ul>{cat_links}</ul>"
+                f"<ul>{listing_links}</ul>"
+            )
+
+            page_html = _inject_og_meta(html_text, site_meta)
+            page_html = _inject_seo_meta(page_html, home_seo_block)
+            page_html = _inject_crawler_fallback(page_html, home_fallback)
+            return HTMLResponse(content=page_html, status_code=200)
 
     return HTMLResponse(
         content=(
