@@ -8,16 +8,23 @@ import {
   MapPin,
   MessageCircle,
   MessageSquareText,
+  Package,
   Phone,
   Share2,
   ShieldAlert,
   Sparkles,
   Tag,
   Trash2,
+  Truck,
   X,
 } from 'lucide-react';
+import { useKeyboardAvoidance } from '../hooks/useKeyboardAvoidance';
 import { phonesMatch } from '../services/animalStorage';
-import { formatDistanceLabel, formatListingPrice } from '../utils/formatters';
+import {
+  formatDistanceLabel,
+  formatListingActivityTime,
+  formatListingPrice,
+} from '../utils/formatters';
 import OtpVerificationModal from './OtpVerificationModal';
 import SameOwnerItemsSection from './SameOwnerItemsSection';
 import SubpageHeader from './SubpageHeader';
@@ -78,6 +85,7 @@ export default function MoreInfoScreen({
   const [reportComment, setReportComment] = useState('');
   const [reportError, setReportError] = useState('');
   const [isPreparingStatus, setIsPreparingStatus] = useState(false);
+  const { isKeyboardOpen, modalOverlayStyle } = useKeyboardAvoidance();
 
   const isFree = animal.isFree || Number(animal.price) <= 0;
   const priceLabel = formatListingPrice(animal);
@@ -181,8 +189,12 @@ export default function MoreInfoScreen({
   const telUrl = `tel:${String(animal.phone || '').replace(/[^\d+]/g, '')}`;
   const statusCaption = `${animal.breedName} - ${currentUrl}`;
 
-  const postedTime = formatDateTime(animal.createdAt);
-  const updatedTime = formatDateTime(animal.updatedAt);
+  const activityTimeLabel = formatListingActivityTime(
+    animal.createdAt,
+    animal.updatedAt
+  );
+  const quantityCount = Math.max(1, Number(animal.quantity) || 1);
+  const deliveryLabel = animal.deliveryOption || 'Buyer Should Manage';
 
   const isListingOwner =
     Boolean(userProfile?.phone) &&
@@ -309,33 +321,32 @@ export default function MoreInfoScreen({
                     {animal.description}
                   </p>
                 )}
-                {(postedTime || updatedTime) && (
-                  <p className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[#E6DFD1] pt-2 text-[11px] font-medium text-[#6B767B]">
-                    {postedTime && (
-                      <span className="inline-flex items-center gap-1">
-                        <Clock className="h-3 w-3" />
-                        Created: {postedTime}
-                      </span>
-                    )}
-                    {updatedTime && (
-                      <span>Updated: {updatedTime}</span>
-                    )}
+                {activityTimeLabel && (
+                  <p className="mt-2.5 flex items-center gap-1.5 border-t border-[#E6DFD1] pt-2 text-[11px] font-medium text-[#6B767B]">
+                    <Clock className="h-3 w-3 shrink-0" />
+                    <span>{activityTimeLabel}</span>
                   </p>
                 )}
               </div>
 
-              {/* Contact Info Summary */}
+              {/* Quantity & Delivery Summary (Seller phone numbers hidden) */}
               <div className="mt-4 grid grid-cols-2 gap-2.5 text-xs">
                 <div className="rounded-xl border border-[#EFEAE0] bg-[#FAF7F2] px-3 py-2.5">
-                  <p className="font-semibold text-[#6B767B]">Phone</p>
+                  <p className="flex items-center gap-1 font-semibold text-[#6B767B]">
+                    <Package className="h-3.5 w-3.5 text-[#2D5A3D]" />
+                    <span>Quantity</span>
+                  </p>
                   <p className="mt-0.5 truncate font-bold text-[#1F2933]">
-                    {animal.phone || 'Not provided'}
+                    {quantityCount} {quantityCount === 1 ? 'Available' : 'Available'}
                   </p>
                 </div>
                 <div className="rounded-xl border border-[#EFEAE0] bg-[#FAF7F2] px-3 py-2.5">
-                  <p className="font-semibold text-[#6B767B]">WhatsApp</p>
+                  <p className="flex items-center gap-1 font-semibold text-[#6B767B]">
+                    <Truck className="h-3.5 w-3.5 text-[#2D5A3D]" />
+                    <span>Delivery</span>
+                  </p>
                   <p className="mt-0.5 truncate font-bold text-[#1F2933]">
-                    {animal.whatsapp || animal.phone || 'Not provided'}
+                    {deliveryLabel}
                   </p>
                 </div>
               </div>
@@ -485,26 +496,28 @@ export default function MoreInfoScreen({
         )}
 
         {/* Mobile Sticky Bottom Action Bar */}
-        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-[#E5DEC9] bg-white/95 px-4 py-3 backdrop-blur-md lg:hidden">
-          <div className="mx-auto flex max-w-xl items-center gap-3">
-            <a
-              href={telUrl}
-              className="flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl border border-[#2D5A3D] bg-white px-4 py-2.5 text-sm font-bold text-[#2D5A3D] active:scale-[0.98]"
-            >
-              <Phone className="h-4 w-4" />
-              <span>Call</span>
-            </a>
-            <a
-              href={waUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex min-h-[48px] flex-[1.4] items-center justify-center gap-2 rounded-xl bg-[#25D366] px-4 py-2.5 text-sm font-bold text-[#0D2E1B] shadow-sm active:scale-[0.98]"
-            >
-              <MessageCircle className="h-4 w-4" />
-              <span>WhatsApp Chat</span>
-            </a>
+        {!isKeyboardOpen && (
+          <div className="fixed inset-x-0 bottom-0 z-20 border-t border-[#E5DEC9] bg-white/95 px-4 py-3 backdrop-blur-md lg:hidden">
+            <div className="mx-auto flex max-w-xl items-center gap-3">
+              <a
+                href={telUrl}
+                className="flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl border border-[#2D5A3D] bg-white px-4 py-2.5 text-sm font-bold text-[#2D5A3D] active:scale-[0.98]"
+              >
+                <Phone className="h-4 w-4" />
+                <span>Call</span>
+              </a>
+              <a
+                href={waUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex min-h-[48px] flex-[1.4] items-center justify-center gap-2 rounded-xl bg-[#25D366] px-4 py-2.5 text-sm font-bold text-[#0D2E1B] shadow-sm active:scale-[0.98]"
+              >
+                <MessageCircle className="h-4 w-4" />
+                <span>WhatsApp Chat</span>
+              </a>
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Toast Notification */}
         {toastMessage && (
@@ -519,6 +532,7 @@ export default function MoreInfoScreen({
         {/* Desktop Fallback Modal for WhatsApp Status */}
         {showStatusModal && (
           <div
+            style={modalOverlayStyle}
             className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
             role="dialog"
             aria-modal="true"
@@ -527,7 +541,7 @@ export default function MoreInfoScreen({
               if (e.target === e.currentTarget) setShowStatusModal(false);
             }}
           >
-            <div className="w-full overflow-hidden rounded-t-2xl bg-[#FAF7F2] shadow-2xl sm:max-w-md sm:rounded-2xl animate-fade-in">
+            <div className="max-h-full w-full overflow-y-auto rounded-t-2xl bg-[#FAF7F2] shadow-2xl sm:max-w-md sm:rounded-2xl animate-fade-in">
               <div className="flex items-center justify-between border-b border-[#E5DEC9] bg-white px-5 py-4">
                 <h2
                   id="wa-status-modal-title"
@@ -587,6 +601,7 @@ export default function MoreInfoScreen({
         {/* Report Listing Modal */}
         {showReportModal && (
           <div
+            style={modalOverlayStyle}
             className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 backdrop-blur-[2px] sm:items-center sm:p-4"
             role="dialog"
             aria-modal="true"
@@ -595,7 +610,7 @@ export default function MoreInfoScreen({
               if (e.target === e.currentTarget) setShowReportModal(false);
             }}
           >
-            <div className="w-full overflow-hidden rounded-t-2xl bg-[#FAF7F2] shadow-2xl sm:max-w-md sm:rounded-2xl animate-fade-in">
+            <div className="max-h-full w-full overflow-y-auto rounded-t-2xl bg-[#FAF7F2] shadow-2xl sm:max-w-md sm:rounded-2xl animate-fade-in">
               <div className="flex items-center justify-between border-b border-[#E5DEC9] bg-white px-5 py-4">
                 <div className="flex items-center gap-2.5">
                   <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-100 text-amber-800">
@@ -700,7 +715,7 @@ export default function MoreInfoScreen({
           <OtpVerificationModal
             title="Verify OTP to Delete"
             description={`To remove "${animal.breedName}", verify the OTP sent to the listing owner's phone number.`}
-            phone={animal.phone}
+            phone="Listing owner's contact"
             confirmLabel="Verify & Delete"
             confirmTone="danger"
             onVerified={async (otp) => {

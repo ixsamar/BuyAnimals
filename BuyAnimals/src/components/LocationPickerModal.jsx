@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { MapContainer, Marker, TileLayer, useMap, useMapEvents } from 'react-leaflet';
 import { Check, Crosshair, Loader2, MapPin, Search, X } from 'lucide-react';
 import { reverseGeocodeArea, searchLocations } from '../hooks/useGeolocation';
+import { useKeyboardAvoidance } from '../hooks/useKeyboardAvoidance';
 
 function MapController({ center, isOpen }) {
   const map = useMap();
@@ -60,6 +61,7 @@ export default function LocationPickerModal({
   onConfirm,
   onClose,
 }) {
+  const { modalOverlayStyle } = useKeyboardAvoidance();
   const [coords, setCoords] = useState({
     lat: initialLocation.lat,
     lng: initialLocation.lng,
@@ -122,6 +124,7 @@ export default function LocationPickerModal({
 
   return (
     <div
+      style={modalOverlayStyle}
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 backdrop-blur-[2px] sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
@@ -130,7 +133,7 @@ export default function LocationPickerModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex w-full max-h-[92vh] flex-col overflow-hidden rounded-t-2xl bg-[#FAF7F2] shadow-2xl sm:max-w-2xl sm:rounded-2xl animate-fade-in">
+      <div className="flex max-h-full w-full flex-col overflow-hidden rounded-t-2xl bg-[#FAF7F2] shadow-2xl sm:max-h-[92vh] sm:max-w-2xl sm:rounded-2xl animate-fade-in">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[#E5DEC9] bg-white px-5 py-4">
           <div className="flex items-center gap-2.5">

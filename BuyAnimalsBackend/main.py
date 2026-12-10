@@ -43,6 +43,8 @@ class CreateAnimalPayload(BaseModel):
     lng: float
     areaName: str = ""
     description: str = ""
+    quantity: int = Field(default=1, ge=1)
+    deliveryOption: str = Field(default="Buyer Should Manage")
     otp: str = Field(default="1234")
 
 
@@ -188,10 +190,10 @@ def create_animal(payload: CreateAnimalPayload):
             """
             INSERT INTO animals (
                 id, breed_name, category, price, is_free, phone, whatsapp,
-                image_url, lat, lng, area_name, description,
+                image_url, lat, lng, area_name, description, quantity, delivery_option,
                 created_at, updated_at, is_user_created, is_reported,
                 report_reason, reported_at, resolution_note, resolved_at, report_history_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, '', NULL, '', NULL, '[]')
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, '', NULL, '', NULL, '[]')
             """,
             (
                 animal_id,
@@ -206,6 +208,8 @@ def create_animal(payload: CreateAnimalPayload):
                 float(payload.lng),
                 payload.areaName.strip(),
                 payload.description.strip(),
+                max(1, int(payload.quantity)),
+                payload.deliveryOption.strip() or "Buyer Should Manage",
                 now_iso,
                 now_iso,
             ),

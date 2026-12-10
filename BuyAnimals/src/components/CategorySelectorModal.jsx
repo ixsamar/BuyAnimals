@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Check, LayoutGrid, Plus, Search, X } from 'lucide-react';
+import { useKeyboardAvoidance } from '../hooks/useKeyboardAvoidance';
 
 export default function CategorySelectorModal({
   isOpen,
@@ -14,6 +15,7 @@ export default function CategorySelectorModal({
   onClose,
 }) {
   const [filterText, setFilterText] = useState('');
+  const { modalOverlayStyle } = useKeyboardAvoidance();
 
   if (!isOpen) return null;
 
@@ -39,6 +41,7 @@ export default function CategorySelectorModal({
 
   return (
     <div
+      style={modalOverlayStyle}
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 backdrop-blur-[2px] sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
@@ -47,7 +50,7 @@ export default function CategorySelectorModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex max-h-[88vh] w-full flex-col overflow-hidden rounded-t-2xl bg-[#FAF7F2] shadow-2xl sm:max-w-5xl sm:rounded-2xl animate-fade-in">
+      <div className="flex max-h-full w-full flex-col overflow-hidden rounded-t-2xl bg-[#FAF7F2] shadow-2xl sm:max-h-[88vh] sm:max-w-5xl sm:rounded-2xl animate-fade-in">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[#E5DEC9] bg-white px-5 py-4">
           <div className="flex items-center gap-2.5">

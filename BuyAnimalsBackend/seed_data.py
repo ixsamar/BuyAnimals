@@ -201,14 +201,17 @@ def seed_sample_animals(conn: DbConnection, force_reset: bool = False) -> None:
             f"/api/images/{image_id}" if has_db_image else f"/samples/{item['imageFile']}"
         )
 
+        quantity = 2 if "pair" in item["breedName"].lower() or "twin" in item["breedName"].lower() else 1
+        delivery_option = "Free Delivery" if idx % 2 == 0 else "Buyer Should Manage"
+
         conn.execute(
             """
             INSERT INTO animals (
                 id, breed_name, category, price, is_free, phone, whatsapp,
-                image_url, lat, lng, area_name, description,
+                image_url, lat, lng, area_name, description, quantity, delivery_option,
                 created_at, updated_at, is_user_created, is_reported,
                 report_reason, reported_at, resolution_note, resolved_at, report_history_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, '', NULL, '', NULL, '[]')
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, '', NULL, '', NULL, '[]')
             """,
             (
                 f"sample-{index}",
@@ -223,6 +226,8 @@ def seed_sample_animals(conn: DbConnection, force_reset: bool = False) -> None:
                 round(DEFAULT_LNG + item["lngOffset"], 5),
                 item["areaName"],
                 item["description"],
+                quantity,
+                delivery_option,
                 created_dt.isoformat().replace("+00:00", "Z"),
                 updated_dt.isoformat().replace("+00:00", "Z"),
             ),

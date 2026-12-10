@@ -8,14 +8,19 @@ import {
   ImagePlus,
   Loader2,
   MapPin,
+  Minus,
+  Package,
   Plus,
   RefreshCw,
   RotateCcw,
   Search,
+  Truck,
   X,
 } from 'lucide-react';
 import { compressImageToBase64 } from '../services/animalStorage';
 import { reverseGeocodeArea, searchLocations } from '../hooks/useGeolocation';
+import { useKeyboardAvoidance } from '../hooks/useKeyboardAvoidance';
+import { DELIVERY_OPTIONS } from '../utils/formatters';
 import CategorySelectorModal from './CategorySelectorModal';
 import OtpVerificationModal from './OtpVerificationModal';
 import SubpageHeader from './SubpageHeader';
@@ -98,10 +103,13 @@ export default function AddItemScreen({
 
   const [isFree, setIsFree] = useState(false);
   const [price, setPrice] = useState('');
+  const [quantity, setQuantity] = useState('1');
+  const [deliveryOption, setDeliveryOption] = useState(DELIVERY_OPTIONS[1].id);
   const [phone, setPhone] = useState(defaultPhone);
   const [sameAsContact, setSameAsContact] = useState(true);
   const [whatsapp, setWhatsapp] = useState('');
   const [description, setDescription] = useState('');
+  const { keyboardHeight, isKeyboardOpen } = useKeyboardAvoidance();
 
   const [coords, setCoords] = useState({
     lat: initialLocation.lat,
@@ -190,6 +198,8 @@ export default function AddItemScreen({
     setNewCategoryName('');
     setIsFree(false);
     setPrice('');
+    setQuantity('1');
+    setDeliveryOption(DELIVERY_OPTIONS[1].id);
     setPhone(defaultPhone);
     setSameAsContact(true);
     setWhatsapp('');
@@ -228,11 +238,15 @@ export default function AddItemScreen({
       return;
     }
 
+    const numericQty = Math.max(1, parseInt(quantity, 10) || 1);
+
     setPendingListing({
       breedName: toTitleCaseWords(breedName).trim(),
       category,
       price: isFree ? 0 : Number(price),
       isFree,
+      quantity: numericQty,
+      deliveryOption,
       phone: phone.trim(),
       whatsapp: effectiveWhatsapp,
       image: photoBase64,
@@ -302,7 +316,10 @@ export default function AddItemScreen({
         rightContent={renderActionButtons(false)}
       />
 
-      <div className="mx-auto w-full max-w-[1640px] px-3 pt-5 pb-24 sm:px-6 sm:py-7 lg:px-8">
+      <div
+        style={isKeyboardOpen ? { paddingBottom: `${keyboardHeight + 32}px` } : undefined}
+        className="mx-auto w-full max-w-[1640px] px-3 pt-5 pb-24 sm:px-6 sm:py-7 lg:px-8"
+      >
         <form id="post-animal-form" onSubmit={handleSubmit} className="space-y-5">
           {errorMessage && (
             <div
@@ -565,8 +582,64 @@ export default function AddItemScreen({
                   </div>
                 </div>
 
-                {/* Row 2: Contact Phone + WhatsApp Number */}
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {/* Row 2: Quantity + Contact Phone + WhatsApp Number */}
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                  <div>
+                    <div className="flex min-h-[24px] items-center justify-between gap-2">
+                      <label
+                        htmlFor="animal-quantity"
+                        className="flex items-center gap-1 text-xs font-bold tracking-wide text-[#1F2933] uppercase"
+                      >
+                        <Package className="h-3.5 w-3.5 text-[#2D5A3D]" />
+                        <span>Quantity</span>
+                      </label>
+                      <span className="text-[11px] font-medium text-[#6B767B]">
+                        Min 1
+                      </span>
+                    </div>
+                    <div className="mt-1.5 flex min-h-[46px] items-center overflow-hidden rounded-xl border border-[#D8CFBE] bg-[#FAF7F2]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const current = parseInt(quantity, 10) || 1;
+                          setQuantity(String(Math.max(1, current - 1)));
+                        }}
+                        aria-label="Decrease quantity"
+                        className="flex h-[44px] w-11 shrink-0 items-center justify-center border-r border-[#D8CFBE] bg-white text-[#1F2933] transition-colors hover:bg-[#EAF2EC] active:bg-[#DCEBDD]"
+                      >
+                        <Minus className="h-4 w-4" />
+                      </button>
+                      <input
+                        id="animal-quantity"
+                        type="number"
+                        min="1"
+                        step="1"
+                        inputMode="numeric"
+                        value={quantity}
+                        onChange={(e) => {
+                          const raw = e.target.value.replace(/[^\d]/g, '');
+                          setQuantity(raw);
+                        }}
+                        onBlur={() => {
+                          const parsed = parseInt(quantity, 10);
+                          setQuantity(String(!parsed || parsed < 1 ? 1 : parsed));
+                        }}
+                        className="h-[44px] w-full bg-transparent px-2 text-center text-sm font-bold text-[#1F2933] focus:bg-white focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const current = parseInt(quantity, 10) || 0;
+                          setQuantity(String(current + 1));
+                        }}
+                        aria-label="Increase quantity"
+                        className="flex h-[44px] w-11 shrink-0 items-center justify-center border-l border-[#D8CFBE] bg-white text-[#1F2933] transition-colors hover:bg-[#EAF2EC] active:bg-[#DCEBDD]"
+                      >
+                        <Plus className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+
                   <div>
                     <div className="flex min-h-[24px] items-center">
                       <label
@@ -586,7 +659,7 @@ export default function AddItemScreen({
                     />
                   </div>
 
-                  <div>
+                  <div className="sm:col-span-2 xl:col-span-1">
                     <div className="flex min-h-[24px] flex-wrap items-center justify-between gap-2">
                       <label
                         htmlFor="whatsapp-phone"
@@ -615,6 +688,44 @@ export default function AddItemScreen({
                       placeholder="e.g. +91 98480 12345"
                       className="mt-1.5 min-h-[46px] w-full rounded-xl border border-[#D8CFBE] bg-[#FAF7F2] px-3.5 py-2.5 text-sm font-medium text-[#1F2933] placeholder:text-[#9AA3A7] focus:border-[#2D5A3D] focus:bg-white focus:outline-none disabled:cursor-not-allowed disabled:opacity-65"
                     />
+                  </div>
+                </div>
+
+                {/* Row 3: Delivery Options (5 options) */}
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 text-xs font-bold tracking-wide text-[#1F2933] uppercase">
+                      <Truck className="h-3.5 w-3.5 text-[#2D5A3D]" />
+                      <span>Delivery Option</span>
+                    </span>
+                    <span className="text-[11px] font-semibold text-[#2D5A3D]">
+                      {deliveryOption}
+                    </span>
+                  </div>
+
+                  <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                    {DELIVERY_OPTIONS.map((opt) => {
+                      const isSelected = deliveryOption === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setDeliveryOption(opt.id)}
+                          className={`flex flex-col items-start rounded-xl border px-3 py-2 text-left transition-all ${
+                            isSelected
+                              ? 'border-[#2D5A3D] bg-[#EAF2EC] ring-1 ring-[#2D5A3D]'
+                              : 'border-[#E2DACB] bg-[#FAF7F2] hover:border-[#C2B79E] hover:bg-white'
+                          }`}
+                        >
+                          <span className="text-xs font-extrabold text-[#1F2933]">
+                            {opt.label}
+                          </span>
+                          <span className="text-[11px] font-medium text-[#5F6C72]">
+                            {opt.hint}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -773,9 +884,11 @@ export default function AddItemScreen({
       </div>
 
       {/* Mobile Sticky Bottom Action Bar */}
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#E5DEC9] bg-white/95 px-3 py-3 backdrop-blur-md sm:hidden">
-        {renderActionButtons(true)}
-      </div>
+      {!isKeyboardOpen && (
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#E5DEC9] bg-white/95 px-3 py-3 backdrop-blur-md sm:hidden">
+          {renderActionButtons(true)}
+        </div>
+      )}
 
       {/* Searchable Multi-Column Category Picker Modal */}
       <CategorySelectorModal

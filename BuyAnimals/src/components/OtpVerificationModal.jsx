@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Check, KeyRound, Loader2, RefreshCw, X } from 'lucide-react';
+import { useKeyboardAvoidance } from '../hooks/useKeyboardAvoidance';
 
 export default function OtpVerificationModal({
   title,
@@ -10,6 +11,7 @@ export default function OtpVerificationModal({
   onVerified,
   onClose,
 }) {
+  const { modalOverlayStyle } = useKeyboardAvoidance();
   const [otp, setOtp] = useState('');
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -49,6 +51,7 @@ export default function OtpVerificationModal({
 
   return (
     <div
+      style={modalOverlayStyle}
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 backdrop-blur-[2px] sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
@@ -57,7 +60,7 @@ export default function OtpVerificationModal({
         if (e.target === e.currentTarget && !isSubmitting) onClose();
       }}
     >
-      <div className="w-full overflow-hidden rounded-t-2xl bg-[#FAF7F2] shadow-2xl sm:max-w-md sm:rounded-2xl animate-fade-in">
+      <div className="max-h-full w-full overflow-y-auto rounded-t-2xl bg-[#FAF7F2] shadow-2xl sm:max-w-md sm:rounded-2xl animate-fade-in">
         <div className="flex items-center justify-between border-b border-[#E5DEC9] bg-white px-5 py-4">
           <div className="flex items-center gap-2.5">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#EAF2EC] text-[#2D5A3D]">

@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Layers, Phone } from 'lucide-react';
+import { Layers } from 'lucide-react';
 import { phonesMatch } from '../services/animalStorage';
 import AnimalCard from './AnimalCard';
 
@@ -54,15 +54,8 @@ export default function SameOwnerItemsSection({
             <h3 className="text-base font-extrabold text-[#1F2933] sm:text-lg">
               Same Owner Items
             </h3>
-            <p className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-[#5F6C72]">
-              <span className="inline-flex items-center gap-1 font-semibold text-[#2D5A3D]">
-                <Phone className="h-3 w-3" />
-                {ownerPhone}
-              </span>
-              <span>•</span>
-              <span>
-                {totalOwnerPosts} total {totalOwnerPosts === 1 ? 'post' : 'posts'}
-              </span>
+            <p className="text-xs font-medium text-[#5F6C72]">
+              {totalOwnerPosts} total {totalOwnerPosts === 1 ? 'post' : 'posts'} by this owner
             </p>
           </div>
         </div>

@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { compressImageToBase64, isAdminPhone } from '../services/animalStorage';
+import { useKeyboardAvoidance } from '../hooks/useKeyboardAvoidance';
 import { formatListingPrice } from '../utils/formatters';
 import AnimalCard from './AnimalCard';
 import OtpVerificationModal from './OtpVerificationModal';
@@ -37,6 +38,7 @@ export default function UserProfileScreen({
   onOpenAddItem,
 }) {
   const fileInputRef = useRef(null);
+  const { modalOverlayStyle } = useKeyboardAvoidance();
 
   const [name, setName] = useState(userProfile.name || '');
   const [email, setEmail] = useState(userProfile.email || '');
@@ -424,6 +426,7 @@ export default function UserProfileScreen({
       {/* Reported Listing Review Modal */}
       {activeReportedItem && (
         <div
+          style={modalOverlayStyle}
           className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 backdrop-blur-[2px] sm:items-center sm:p-4"
           role="dialog"
           aria-modal="true"
@@ -432,7 +435,7 @@ export default function UserProfileScreen({
             if (e.target === e.currentTarget) setActiveReportedItem(null);
           }}
         >
-          <div className="flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl bg-[#FAF7F2] shadow-2xl sm:max-w-lg sm:rounded-2xl animate-fade-in">
+          <div className="flex max-h-full w-full flex-col overflow-hidden rounded-t-2xl bg-[#FAF7F2] shadow-2xl sm:max-h-[92vh] sm:max-w-lg sm:rounded-2xl animate-fade-in">
             <div className="flex items-center justify-between border-b border-[#E5DEC9] bg-white px-5 py-4">
               <div className="flex items-center gap-2.5">
                 <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-100 text-amber-800">

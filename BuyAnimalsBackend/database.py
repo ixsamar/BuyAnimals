@@ -138,6 +138,8 @@ def init_db() -> None:
             lng {float_col} NOT NULL,
             area_name TEXT NOT NULL DEFAULT '',
             description TEXT NOT NULL DEFAULT '',
+            quantity INTEGER NOT NULL DEFAULT 1,
+            delivery_option TEXT NOT NULL DEFAULT 'Buyer Should Manage',
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL,
             is_user_created INTEGER NOT NULL DEFAULT 0,
@@ -209,6 +211,30 @@ def init_db() -> None:
                     f"ALTER TABLE user_profiles ADD COLUMN {col_name} {col_def}"
                 )
 
+        # Safely migrate existing animals table for quantity and delivery_option
+        if IS_POSTGRES:
+            animal_cols_rows = conn.execute(
+                """
+                SELECT column_name AS name
+                FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'animals'
+                """
+            ).fetchall()
+            existing_animal_cols = {r["name"] for r in animal_cols_rows}
+        else:
+            animal_cols_rows = conn.execute("PRAGMA table_info(animals)").fetchall()
+            existing_animal_cols = {r["name"] for r in animal_cols_rows}
+
+        animal_migrations = [
+            ("quantity", "INTEGER NOT NULL DEFAULT 1"),
+            ("delivery_option", "TEXT NOT NULL DEFAULT 'Buyer Should Manage'"),
+        ]
+        for col_name, col_def in animal_migrations:
+            if col_name not in existing_animal_cols:
+                conn.execute(
+                    f"ALTER TABLE animals ADD COLUMN {col_name} {col_def}"
+                )
+
 
 def normalize_phone_key(phone: str) -> str:
     digits = "".join(ch for ch in str(phone or "") if ch.isdigit())
@@ -268,6 +294,12 @@ def row_to_animal(row: Any) -> dict[str, Any]:
         "lng": row["lng"],
         "areaName": row["area_name"],
         "description": row["description"],
+        "quantity": int(row["quantity"] or 1) if "quantity" in row.keys() else 1,
+        "deliveryOption": (
+            row["delivery_option"] or "Buyer Should Manage"
+            if "delivery_option" in row.keys()
+            else "Buyer Should Manage"
+        ),
         "createdAt": row["created_at"],
         "updatedAt": row["updated_at"],
         "isUserCreated": bool(row["is_user_created"]),

@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { ArrowRight, Check, KeyRound, Loader2, Phone, RefreshCw, X } from 'lucide-react';
+import { useKeyboardAvoidance } from '../hooks/useKeyboardAvoidance';
 import { normalizePhoneDigits } from '../services/animalStorage';
 
 export default function PhoneLoginModal({ onLoginSuccess, onClose }) {
+  const { modalOverlayStyle } = useKeyboardAvoidance();
   const [step, setStep] = useState('phone'); // 'phone' | 'otp'
   const [phoneInput, setPhoneInput] = useState('');
   const [otp, setOtp] = useState('');
@@ -47,6 +49,7 @@ export default function PhoneLoginModal({ onLoginSuccess, onClose }) {
 
   return (
     <div
+      style={modalOverlayStyle}
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 backdrop-blur-[2px] sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
@@ -55,7 +58,7 @@ export default function PhoneLoginModal({ onLoginSuccess, onClose }) {
         if (e.target === e.currentTarget && !isSubmitting) onClose();
       }}
     >
-      <div className="w-full overflow-hidden rounded-t-2xl bg-[#FAF7F2] shadow-2xl sm:max-w-md sm:rounded-2xl animate-fade-in">
+      <div className="max-h-full w-full overflow-y-auto rounded-t-2xl bg-[#FAF7F2] shadow-2xl sm:max-w-md sm:rounded-2xl animate-fade-in">
         <div className="flex items-center justify-between border-b border-[#E5DEC9] bg-white px-5 py-4">
           <div className="flex items-center gap-2.5">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#EAF2EC] text-[#2D5A3D]">
@@ -110,7 +113,7 @@ export default function PhoneLoginModal({ onLoginSuccess, onClose }) {
                   setError('');
                 }}
                 placeholder="e.g. +91 98480 11223"
-                className="mt-1.5 min-h-[48px] w-full rounded-xl border border-[#D8CFBE] bg-white px-4 py-2.5 text-sm font-semibold text-[#1F2933] placeholder:text-[#9AA3A7] focus:border-[#2D5A3D] focus:outline-none"
+                className="mt-1.5 min-h-[48px] w-full rounded-xl border border-[#D8CFBE] bg-white px-4 py-2.5 text-base font-semibold text-[#1F2933] placeholder:text-[#9AA3A7] focus:border-[#2D5A3D] focus:outline-none sm:text-sm"
               />
               {error && (
                 <p className="mt-1.5 text-xs font-bold text-red-600">{error}</p>
