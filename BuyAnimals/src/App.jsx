@@ -580,9 +580,11 @@ export default function App() {
         {resolvedScreen === 'detail' && selectedAnimal ? (
           <MoreInfoScreen
             animal={selectedAnimal}
+            allAnimals={animalsWithDistance}
             userProfile={userProfile}
             userLocationName={location.areaName}
             onBack={handleGoHome}
+            onSelectAnimal={handleOpenDetail}
             onDelete={handleDeleteListing}
             onReport={handleReportListing}
           />

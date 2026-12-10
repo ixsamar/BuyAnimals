@@ -19,6 +19,7 @@ import {
 import { phonesMatch } from '../services/animalStorage';
 import { formatDistanceLabel, formatListingPrice } from '../utils/formatters';
 import OtpVerificationModal from './OtpVerificationModal';
+import SameOwnerItemsSection from './SameOwnerItemsSection';
 import SubpageHeader from './SubpageHeader';
 
 function sanitizeWhatsAppNumber(numberStr) {
@@ -62,9 +63,11 @@ const QUICK_REPORT_REASONS = [
 
 export default function MoreInfoScreen({
   animal,
+  allAnimals = [],
   userProfile = null,
   userLocationName,
   onBack,
+  onSelectAnimal,
   onDelete,
   onReport,
 }) {
@@ -402,6 +405,13 @@ export default function MoreInfoScreen({
             </div>
           </div>
         </div>
+
+        {/* Same Owner Items (Latest 5 other listings matching this owner's contact) */}
+        <SameOwnerItemsSection
+          currentAnimal={animal}
+          allAnimals={allAnimals}
+          onSelectAnimal={onSelectAnimal}
+        />
 
         {/* Owner-Only Private Reports & Explanations Section */}
         {isListingOwner && reportEntries.length > 0 && (
