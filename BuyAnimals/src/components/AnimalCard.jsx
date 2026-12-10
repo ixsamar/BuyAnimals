@@ -1,0 +1,66 @@
+import { MapPin } from 'lucide-react';
+import { formatDistanceLabel, formatListingPrice } from '../utils/formatters';
+
+export default function AnimalCard({ animal, onSelect }) {
+  const isFree = animal.isFree || Number(animal.price) <= 0;
+  const priceLabel = formatListingPrice(animal);
+  const distanceLabel = formatDistanceLabel(animal.distanceKm);
+
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(animal)}
+      className="group flex w-full flex-col overflow-hidden rounded-2xl border border-[#E7E0D3] bg-white text-left shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-[#C9BFA8] hover:shadow-md active:scale-[0.99]"
+    >
+      {/* 4:3 Photo Container with animated gradient backdrop for uncropped images */}
+      <div className="animated-photo-frame relative aspect-[4/3] w-full overflow-hidden">
+        <img
+          src={animal.image}
+          alt={animal.breedName}
+          loading="lazy"
+          className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-[1.03]"
+        />
+
+        {/* Top Badge: Free or Price */}
+        <span
+          className={`absolute top-2 left-2 inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tracking-wide shadow-sm sm:top-2.5 sm:left-2.5 sm:px-3 sm:py-1 sm:text-xs ${
+            isFree
+              ? 'bg-[#1F6E43] text-white'
+              : 'bg-[#1F2933]/90 text-[#FAF7F2] backdrop-blur-xs'
+          }`}
+        >
+          {priceLabel}
+        </span>
+
+        {/* Category Pill */}
+        <span className="absolute top-2 right-2 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-bold text-[#2D5A3D] shadow-xs backdrop-blur-xs sm:top-2.5 sm:right-2.5 sm:px-2.5 sm:py-1 sm:text-[11px]">
+          {animal.category}
+        </span>
+      </div>
+
+      {/* Card Body */}
+      <div className="flex flex-1 flex-col justify-between gap-1.5 p-2.5 sm:gap-2 sm:p-3.5">
+        <div>
+          <h3 className="line-clamp-1 text-sm font-bold text-[#1F2933] group-hover:text-[#2D5A3D] sm:text-base">
+            {animal.breedName}
+          </h3>
+          {animal.areaName && (
+            <p className="mt-0.5 line-clamp-1 text-[11px] font-medium text-[#6B767B] sm:text-xs">
+              {animal.areaName}
+            </p>
+          )}
+        </div>
+
+        <div className="flex items-center justify-between border-t border-[#F1ECE2] pt-2 text-[11px] font-semibold text-[#2D5A3D] sm:pt-2.5 sm:text-xs">
+          <span className="inline-flex min-w-0 items-center gap-1 truncate">
+            <MapPin className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" />
+            <span className="truncate">{distanceLabel}</span>
+          </span>
+          <span className="hidden shrink-0 text-[11px] font-bold text-[#8A7D65] group-hover:text-[#2D5A3D] sm:inline">
+            Details →
+          </span>
+        </div>
+      </div>
+    </button>
+  );
+}

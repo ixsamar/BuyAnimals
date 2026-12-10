@@ -1,0 +1,221 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --forest-primary: #2d5a3d;
+    --forest-dark: #21452e;
+    --forest-soft: #eaf2ec;
+    --cream-bg: #faf7f2;
+    --card-border: #e7e0d3;
+  }
+
+  html {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background-color: #faf7f2;
+    color: #1f2933;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.25s ease-out forwards;
+}
+
+@keyframes gradientShift {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.animated-photo-frame {
+  background: linear-gradient(135deg, #dcebe0, #f6ead6, #d4e6db, #f2dfc4);
+  background-size: 300% 300%;
+  animation: gradientShift 7s ease infinite;
+}
+
+@keyframes radarRing {
+  0% {
+    transform: scale(0.45);
+    opacity: 0.75;
+  }
+  100% {
+    transform: scale(1.75);
+    opacity: 0;
+  }
+}
+
+@keyframes cityNodeIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.75) translateY(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-radar-ring {
+  animation: radarRing 1.3s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.animate-city-node {
+  animation: cityNodeIn 0.38s ease-out both;
+}
+
+@keyframes animalSplashPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.5) translateY(10px);
+  }
+  65% {
+    opacity: 0.92;
+    transform: scale(1.06) translateY(-2px);
+  }
+  100% {
+    opacity: 0.85;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes animalGentleFloat {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.animate-splash-animal {
+  animation:
+    animalSplashPop 0.5s cubic-bezier(0.22, 1, 0.36, 1) both,
+    animalGentleFloat 2.8s ease-in-out infinite;
+}
+
+@keyframes radarSweep {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes orbitCW {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes orbitCCW {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(-360deg);
+  }
+}
+
+@keyframes emblemPulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.06);
+  }
+}
+
+.animate-radar-sweep {
+  animation: radarSweep 2.2s linear infinite;
+}
+
+.animate-orbit-cw {
+  animation: orbitCW 26s linear infinite;
+}
+
+.animate-orbit-ccw {
+  animation: orbitCCW 26s linear infinite;
+}
+
+.animate-orbit-inner-ccw {
+  animation: orbitCCW 20s linear infinite;
+}
+
+.animate-orbit-inner-cw {
+  animation: orbitCW 20s linear infinite;
+}
+
+.animate-emblem-pulse {
+  animation: emblemPulse 1.6s ease-in-out infinite;
+}
+
+@keyframes rectPerimeterGlide {
+  0% {
+    top: 0%;
+    left: 6%;
+  }
+  21% {
+    top: 0%;
+    left: 94%;
+  }
+  25% {
+    top: 6%;
+    left: 100%;
+  }
+  46% {
+    top: 94%;
+    left: 100%;
+  }
+  50% {
+    top: 100%;
+    left: 94%;
+  }
+  71% {
+    top: 100%;
+    left: 6%;
+  }
+  75% {
+    top: 94%;
+    left: 0%;
+  }
+  96% {
+    top: 6%;
+    left: 0%;
+  }
+  100% {
+    top: 0%;
+    left: 6%;
+  }
+}
+
+.animate-rect-glide {
+  animation: rectPerimeterGlide 22s linear infinite;
+}
+
+.leaflet-container {
+  font-family: inherit;
+  z-index: 0;
+}

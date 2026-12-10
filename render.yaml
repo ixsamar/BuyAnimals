@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: buyanimals
+    runtime: python
+    plan: free
+    branch: main
+    autoDeployTrigger: commit
+    buildCommand: cd BuyAnimals && npm install --include=dev && npm run build && cd ../BuyAnimalsBackend && pip install -r requirements.txt
+    startCommand: cd BuyAnimalsBackend && uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: RENDER
+        value: "true"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: buyanimals-db
+          property: connectionString
+
+databases:
+  - name: buyanimals-db
+    plan: free
+    databaseName: buyanimals
+    user: buyanimals

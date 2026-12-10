@@ -1,0 +1,19 @@
+# Dependencies & virtual environments
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Build artifacts (rebuilt on Render during deploy)
+BuyAnimals/dist/
+BuyAnimals/dist-ssr/
+
+# Local SQLite database & OS junk
+BuyAnimalsBackend/*.db
+BuyAnimalsBackend/*.db-wal
+BuyAnimalsBackend/*.db-shm
+.DS_Store
+*.log
+.env
+.env.*
