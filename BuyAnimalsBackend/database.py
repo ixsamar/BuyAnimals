@@ -38,12 +38,15 @@ def utc_now_iso() -> str:
 
 
 def _adapt_sql_placeholders(sql: str) -> str:
-    """Translate SQLite '?' placeholders to PostgreSQL '%s' outside quoted strings."""
-    if not IS_POSTGRES or "?" not in sql:
+    """Translate SQLite '?' placeholders to PostgreSQL '%s' and escape literal '%'."""
+    if not IS_POSTGRES:
         return sql
     parts = re.split(r"('(?:[^']|'')*')", sql)
-    for idx in range(0, len(parts), 2):
-        parts[idx] = parts[idx].replace("?", "%s")
+    for idx in range(len(parts)):
+        # Escape any literal '%' (e.g. inside LIKE 'sample-%') for psycopg parameter parsing
+        parts[idx] = parts[idx].replace("%", "%%")
+        if idx % 2 == 0:
+            parts[idx] = parts[idx].replace("?", "%s")
     return "".join(parts)
 
 
@@ -54,9 +57,12 @@ class DbConnection:
         self._conn = raw_conn
         self.is_postgres = is_postgres
 
-    def execute(self, sql: str, params: tuple[Any, ...] | list[Any] = ()):
-        adapted = _adapt_sql_placeholders(sql)
-        return self._conn.execute(adapted, params)
+    def execute(self, sql: str, params: tuple[Any, ...] | list[Any] | None = None):
+        if self.is_postgres:
+            if not params:
+                return self._conn.execute(sql)
+            return self._conn.execute(_adapt_sql_placeholders(sql), params)
+        return self._conn.execute(sql, () if params is None else params)
 
     def commit(self) -> None:
         self._conn.commit()
