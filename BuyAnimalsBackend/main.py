@@ -28,6 +28,8 @@ from database import (
 from seed_data import DEFAULT_CATEGORIES, DEFAULT_LOCATION, seed_sample_animals
 
 COMMON_OTP = "1234"
+# Set True to enforce manual OTP verification; False disables and bypasses OTP everywhere
+isOTPAllow = False
 ADMIN_PHONE_KEY = "6305784457"
 
 
@@ -63,7 +65,7 @@ class CreateCategoryPayload(BaseModel):
 
 class LoginPayload(BaseModel):
     phone: str = Field(..., min_length=4)
-    otp: str = Field(..., min_length=4)
+    otp: str = Field(default="1234")
     lastLocationArea: str = ""
     lastLat: Optional[float] = None
     lastLng: Optional[float] = None
@@ -146,6 +148,7 @@ def get_app_config():
         "defaultLocation": DEFAULT_LOCATION,
         "categories": merged_categories,
         "customCategories": custom_categories,
+        "isOTPAllow": isOTPAllow,
     }
 
 
@@ -175,7 +178,7 @@ def list_animals():
 
 @app.post("/api/animals", status_code=201)
 def create_animal(payload: CreateAnimalPayload):
-    if payload.otp.strip() != COMMON_OTP:
+    if isOTPAllow and payload.otp.strip() != COMMON_OTP:
         raise HTTPException(status_code=400, detail="Invalid OTP. Please enter 1234.")
 
     now_iso = utc_now_iso()
@@ -326,7 +329,7 @@ def resolve_reported_animal(animal_id: str, payload: ResolveAnimalPayload):
 
 @app.delete("/api/animals/{animal_id}")
 def delete_animal(animal_id: str, otp: str = Query(default="1234")):
-    if otp.strip() != COMMON_OTP:
+    if isOTPAllow and otp.strip() != COMMON_OTP:
         raise HTTPException(status_code=400, detail="Invalid OTP. Please enter 1234.")
 
     with get_db() as conn:
@@ -388,7 +391,7 @@ def create_custom_category(payload: CreateCategoryPayload):
 
 @app.post("/api/auth/login")
 def login_with_phone(payload: LoginPayload):
-    if payload.otp.strip() != COMMON_OTP:
+    if isOTPAllow and payload.otp.strip() != COMMON_OTP:
         raise HTTPException(status_code=400, detail="Invalid OTP. Please enter 1234.")
 
     phone_key = normalize_phone_key(payload.phone)

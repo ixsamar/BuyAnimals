@@ -19,7 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { useKeyboardAvoidance } from '../hooks/useKeyboardAvoidance';
-import { phonesMatch } from '../services/animalStorage';
+import { isOTPAllow, phonesMatch } from '../services/animalStorage';
 import {
   formatDistanceLabel,
   formatListingActivityTime,
@@ -85,6 +85,7 @@ export default function MoreInfoScreen({
   const [reportComment, setReportComment] = useState('');
   const [reportError, setReportError] = useState('');
   const [isPreparingStatus, setIsPreparingStatus] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
   const { isKeyboardOpen, modalOverlayStyle } = useKeyboardAvoidance();
 
   const isFree = animal.isFree || Number(animal.price) <= 0;
@@ -241,13 +242,29 @@ export default function MoreInfoScreen({
             {/* Delete Button (icon-only on mobile) */}
             <button
               type="button"
-              onClick={() => setShowDeleteOtpModal(true)}
+              disabled={isDeleting}
+              onClick={async () => {
+                if (isOTPAllow) {
+                  setShowDeleteOtpModal(true);
+                  return;
+                }
+                setIsDeleting(true);
+                try {
+                  await onDelete(animal.id, '1234');
+                } catch (err) {
+                  showToast(err?.message || 'Could not delete listing.');
+                } finally {
+                  setIsDeleting(false);
+                }
+              }}
               aria-label="Delete listing"
               title="Delete listing"
-              className="inline-flex h-10 w-10 items-center justify-center gap-1.5 rounded-full border border-red-200 bg-white text-xs font-bold text-red-700 shadow-xs transition-colors hover:bg-red-50 sm:w-auto sm:px-3.5 sm:text-sm"
+              className="inline-flex h-10 w-10 items-center justify-center gap-1.5 rounded-full border border-red-200 bg-white text-xs font-bold text-red-700 shadow-xs transition-colors hover:bg-red-50 disabled:opacity-50 sm:w-auto sm:px-3.5 sm:text-sm"
             >
               <Trash2 className="h-4 w-4 shrink-0" />
-              <span className="hidden sm:inline">Delete</span>
+              <span className="hidden sm:inline">
+                {isDeleting ? 'Deleting…' : 'Delete'}
+              </span>
             </button>
           </div>
         }

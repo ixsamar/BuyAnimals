@@ -71,11 +71,11 @@ export default function TermsConditionsScreen({ onBack, onOpenPrivacy }) {
             </h2>
             <div className="mt-3 flex flex-wrap gap-4 text-sm font-semibold text-[#1F2933]">
               <a
-                href="mailto:gamyam@gmail.com"
+                href="mailto:gamyam.app.pvtltd@gmail.com"
                 className="inline-flex items-center gap-2 rounded-xl border border-[#D8CFBE] bg-white px-4 py-2.5 hover:border-[#2D5A3D] hover:text-[#2D5A3D]"
               >
                 <Mail className="h-4 w-4 text-[#2D5A3D]" />
-                <span>gamyam@gmail.com</span>
+                <span>gamyam.app.pvtltd@gmail.com</span>
               </a>
               <a
                 href="tel:+916305784457"

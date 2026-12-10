@@ -10,8 +10,8 @@ export const DELIVERY_OPTIONS = [
     hint: 'Buyer arranges pickup & transport',
   },
   {
-    id: 'Other (Will Discuss in Call)',
-    label: 'Other (Will Discuss in Call)',
+    id: 'Other',
+    label: 'Other',
     hint: 'Confirm delivery terms over phone',
   },
 ];

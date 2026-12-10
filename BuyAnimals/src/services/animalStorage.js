@@ -1,6 +1,8 @@
 export const USER_LOCATION_STORAGE_KEY = 'nearbuy_user_location_v1';
 export const AUTH_PHONE_STORAGE_KEY = 'buyanimals_auth_phone_v1';
 export const ADMIN_PHONE = '6305784457';
+// Set true to require manual OTP entry; false disables and bypasses OTP prompts everywhere
+export const isOTPAllow = false;
 
 async function apiRequest(path, options = {}) {
   const response = await fetch(path, {

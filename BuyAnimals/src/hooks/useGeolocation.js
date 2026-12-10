@@ -4,6 +4,128 @@ import {
   saveUserLocation,
 } from '../services/animalStorage';
 
+const NEARBY_PLACES_CACHE_KEY = 'buyanimals_nearby_places_v1';
+
+function normalizePlaceBase(name) {
+  return String(name || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+}
+
+function normalizePlaceSkeleton(name) {
+  return normalizePlaceBase(name)
+    .replace(/(.)\1+/g, '$1')
+    .replace(/[aeiou]/g, '')
+    .slice(0, 8);
+}
+
+function getNearbyCacheKey(lat, lng) {
+  if (typeof lat !== 'number' || typeof lng !== 'number') return '';
+  return `${lat.toFixed(2)},${lng.toFixed(2)}`;
+}
+
+function readCachedNearbyPlaces(lat, lng, excludeAreaName = '') {
+  try {
+    const key = getNearbyCacheKey(lat, lng);
+    if (!key) return [];
+    const raw = localStorage.getItem(NEARBY_PLACES_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (parsed?.key !== key || !Array.isArray(parsed.places)) return [];
+    const excludeBase = normalizePlaceBase(String(excludeAreaName).split(',')[0]);
+    const excludeSkel = normalizePlaceSkeleton(String(excludeAreaName).split(',')[0]);
+    return parsed.places
+      .filter((p) => {
+        const b = normalizePlaceBase(p);
+        const s = normalizePlaceSkeleton(p);
+        return b !== excludeBase && (!excludeSkel || s !== excludeSkel);
+      })
+      .slice(0, 4);
+  } catch {
+    return [];
+  }
+}
+
+function saveCachedNearbyPlaces(lat, lng, places) {
+  try {
+    const key = getNearbyCacheKey(lat, lng);
+    if (!key || !Array.isArray(places) || places.length === 0) return;
+    localStorage.setItem(
+      NEARBY_PLACES_CACHE_KEY,
+      JSON.stringify({ key, places: places.slice(0, 4) })
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+/**
+ * Fetch 4 real neighboring places around (lat, lng) using free ArcGIS World GeocodeServer.
+ */
+export async function fetchNearbyPlaces(lat, lng, excludeAreaName = '') {
+  if (typeof lat !== 'number' || typeof lng !== 'number') return [];
+
+  const cached = readCachedNearbyPlaces(lat, lng, excludeAreaName);
+  if (cached.length >= 4) {
+    return cached;
+  }
+
+  const excludePrimary = String(excludeAreaName || '').split(',')[0].trim();
+  const excludeBase = normalizePlaceBase(excludePrimary);
+  const excludeSkel = normalizePlaceSkeleton(excludePrimary);
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2400);
+
+  try {
+    const url = `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?f=json&category=Neighborhood,City&location=${encodeURIComponent(
+      lng
+    )},${encodeURIComponent(lat)}&distance=20000&maxLocations=20`;
+
+    const response = await fetch(url, {
+      signal: controller.signal,
+      headers: { Accept: 'application/json' },
+    });
+    if (!response.ok) return cached;
+
+    const data = await response.json();
+    const candidates = Array.isArray(data?.candidates) ? data.candidates : [];
+
+    const seenBases = new Set();
+    const seenSkels = new Set();
+    if (excludeBase) seenBases.add(excludeBase);
+    if (excludeSkel) seenSkels.add(excludeSkel);
+
+    const results = [];
+    for (const item of candidates) {
+      const shortName = String(item?.address || '').split(',')[0].trim();
+      if (!shortName) continue;
+      const base = normalizePlaceBase(shortName);
+      const skel = normalizePlaceSkeleton(shortName);
+      if (!base || seenBases.has(base) || (skel && seenSkels.has(skel))) {
+        continue;
+      }
+      seenBases.add(base);
+      if (skel) seenSkels.add(skel);
+      results.push(shortName);
+      if (results.length >= 4) break;
+    }
+
+    if (results.length > 0) {
+      saveCachedNearbyPlaces(lat, lng, results);
+      return results;
+    }
+  } catch {
+    // Fallback to cached results if network times out or offline
+  } finally {
+    clearTimeout(timer);
+  }
+
+  return cached;
+}
+
 /**
  * Search places by text using free OpenStreetMap Nominatim Search API.
  */
@@ -125,6 +247,9 @@ export function useGeolocation(backendDefaultLocation) {
     const saved = getSavedUserLocation();
     return saved?.source === 'manual' ? 'ready' : 'idle';
   });
+  const [nearbyPlaces, setNearbyPlaces] = useState(() =>
+    readCachedNearbyPlaces(location.lat, location.lng, location.areaName)
+  );
 
   const detectCurrentLocation = useCallback(async () => {
     const fallbackCenter = backendDefaultLocation || {
@@ -206,10 +331,25 @@ export function useGeolocation(backendDefaultLocation) {
     return () => clearTimeout(timer);
   }, [detectCurrentLocation]);
 
+  useEffect(() => {
+    let active = true;
+    fetchNearbyPlaces(location.lat, location.lng, location.areaName).then(
+      (places) => {
+        if (active && places.length > 0) {
+          setNearbyPlaces(places);
+        }
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, [location.lat, location.lng, location.areaName]);
+
   return {
     location,
     isLocating,
     geoStatus,
+    nearbyPlaces,
     detectCurrentLocation,
     updateUserLocation,
   };

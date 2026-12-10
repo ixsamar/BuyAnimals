@@ -252,9 +252,6 @@ export default function LocationPickerModal({
               <p className="mt-0.5 truncate text-sm font-bold text-[#1F2933]">
                 {isResolvingArea ? 'Finding area name…' : areaName}
               </p>
-              <p className="text-xs text-[#6B767B]">
-                {coords.lat.toFixed(4)}, {coords.lng.toFixed(4)}
-              </p>
             </div>
 
             {isResolvingArea && (

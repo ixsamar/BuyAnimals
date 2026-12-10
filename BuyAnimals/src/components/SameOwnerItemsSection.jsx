@@ -52,7 +52,7 @@ export default function SameOwnerItemsSection({
           </span>
           <div>
             <h3 className="text-base font-extrabold text-[#1F2933] sm:text-lg">
-              Same Owner Items
+              Same Owner Posts
             </h3>
             <p className="text-xs font-medium text-[#5F6C72]">
               {totalOwnerPosts} total {totalOwnerPosts === 1 ? 'post' : 'posts'} by this owner

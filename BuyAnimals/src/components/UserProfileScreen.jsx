@@ -17,7 +17,11 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { compressImageToBase64, isAdminPhone } from '../services/animalStorage';
+import {
+  compressImageToBase64,
+  isAdminPhone,
+  isOTPAllow,
+} from '../services/animalStorage';
 import { useKeyboardAvoidance } from '../hooks/useKeyboardAvoidance';
 import { formatListingPrice } from '../utils/formatters';
 import AnimalCard from './AnimalCard';
@@ -535,10 +539,14 @@ export default function UserProfileScreen({
                 <div className="flex flex-col-reverse gap-2.5 pt-1 sm:flex-row">
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={async () => {
                       const target = activeReportedItem;
                       setActiveReportedItem(null);
-                      setPendingDeleteReported(target);
+                      if (isOTPAllow) {
+                        setPendingDeleteReported(target);
+                        return;
+                      }
+                      await onDeleteReportedListing(target.id, '1234');
                     }}
                     className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-red-200 bg-white px-4 py-2.5 text-sm font-bold text-red-700 transition-colors hover:bg-red-50"
                   >

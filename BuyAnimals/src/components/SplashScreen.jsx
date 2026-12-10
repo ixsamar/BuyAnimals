@@ -109,10 +109,7 @@ export default function SplashScreen({
 
   const shortLocation = String(areaName || 'Your Area').split(',')[0].trim();
 
-  const displayCities =
-    nearbyCities.length > 0
-      ? nearbyCities.slice(0, 4)
-      : ['Nearby Farms', 'Local Sellers', 'Free Adoptions', 'Verified Pets'];
+  const displayCities = nearbyCities.slice(0, 4);
 
   const renderLocationButton = (extraClass = '') => (
     <button

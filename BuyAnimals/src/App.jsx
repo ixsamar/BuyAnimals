@@ -120,6 +120,7 @@ export default function App() {
     location,
     isLocating,
     geoStatus,
+    nearbyPlaces,
     detectCurrentLocation,
     updateUserLocation,
   } = useGeolocation(backendDefaultLocation);
@@ -529,18 +530,39 @@ export default function App() {
   };
 
   const splashNearbyCities = useMemo(() => {
-    const seen = new Set();
+    const currentShort = String(location.areaName || '')
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    const seen = new Set(currentShort ? [currentShort] : []);
     const list = [];
-    for (const item of animalsWithDistance) {
-      const area = item.areaName?.trim();
-      if (area && !seen.has(area.toLowerCase())) {
-        seen.add(area.toLowerCase());
-        list.push(area);
+
+    for (const place of nearbyPlaces) {
+      const clean = String(place || '').split(',')[0].trim();
+      const key = clean.toLowerCase();
+      if (clean && !seen.has(key)) {
+        seen.add(key);
+        list.push(clean);
+        if (list.length >= 4) return list;
+      }
+    }
+
+    // Fallback only to truly closest listings (never far-away recent posts)
+    const nearestListings = [...animalsWithDistance]
+      .filter((a) => typeof a.distanceKm === 'number' && a.distanceKm <= 60)
+      .sort((a, b) => a.distanceKm - b.distanceKm);
+
+    for (const item of nearestListings) {
+      const clean = String(item.areaName || '').split(',')[0].trim();
+      const key = clean.toLowerCase();
+      if (clean && !seen.has(key)) {
+        seen.add(key);
+        list.push(clean);
         if (list.length >= 4) break;
       }
     }
     return list;
-  }, [animalsWithDistance]);
+  }, [nearbyPlaces, animalsWithDistance, location.areaName]);
 
   const resolvedScreen =
     activeScreen === 'detail' && !isLoadingData && !selectedAnimal
@@ -722,11 +744,11 @@ export default function App() {
 
             <div className="grid grid-cols-2 gap-2 text-[11px] font-semibold text-[#1F2933]">
               <a
-                href="mailto:gamyam@gmail.com"
+                href="mailto:gamyam.app.pvtltd@gmail.com"
                 className="flex items-center justify-center gap-1.5 rounded-xl border border-[#EFEAE0] bg-[#FAF7F2] px-2.5 py-2 active:bg-[#EAF2EC]"
               >
                 <Mail className="h-3.5 w-3.5 shrink-0 text-[#2D5A3D]" />
-                <span className="truncate">gamyam@gmail.com</span>
+                <span className="truncate">gamyam.app.pvtltd@gmail.com</span>
               </a>
               <a
                 href="tel:+916305784457"
@@ -775,11 +797,11 @@ export default function App() {
                   Head Office: Hyderabad
                 </span>
                 <a
-                  href="mailto:gamyam@gmail.com"
+                  href="mailto:gamyam.app.pvtltd@gmail.com"
                   className="inline-flex items-center gap-1 font-semibold hover:text-[#2D5A3D]"
                 >
                   <Mail className="h-3.5 w-3.5 text-[#2D5A3D]" />
-                  gamyam@gmail.com
+                  gamyam.app.pvtltd@gmail.com
                 </a>
                 <a
                   href="tel:+916305784457"

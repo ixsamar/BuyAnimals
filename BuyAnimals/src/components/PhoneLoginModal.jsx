@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowRight, Check, KeyRound, Loader2, Phone, RefreshCw, X } from 'lucide-react';
 import { useKeyboardAvoidance } from '../hooks/useKeyboardAvoidance';
-import { normalizePhoneDigits } from '../services/animalStorage';
+import { isOTPAllow, normalizePhoneDigits } from '../services/animalStorage';
 
 export default function PhoneLoginModal({ onLoginSuccess, onClose }) {
   const { modalOverlayStyle } = useKeyboardAvoidance();
@@ -12,7 +12,7 @@ export default function PhoneLoginModal({ onLoginSuccess, onClose }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [resentMsg, setResentMsg] = useState('');
 
-  const handleSendOtp = (event) => {
+  const handleSendOtp = async (event) => {
     event.preventDefault();
     const digits = normalizePhoneDigits(phoneInput);
     if (digits.length < 7) {
@@ -20,6 +20,17 @@ export default function PhoneLoginModal({ onLoginSuccess, onClose }) {
       return;
     }
     setError('');
+    if (!isOTPAllow) {
+      setIsSubmitting(true);
+      try {
+        await onLoginSuccess(phoneInput.trim(), '1234');
+      } catch (err) {
+        setError(err?.message || 'Could not log in. Please try again.');
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
     setStep('otp');
   };
 
@@ -130,10 +141,20 @@ export default function PhoneLoginModal({ onLoginSuccess, onClose }) {
               </button>
               <button
                 type="submit"
-                className="flex min-h-[46px] flex-[1.5] items-center justify-center gap-1.5 rounded-xl bg-[#2D5A3D] px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-[#22462F]"
+                disabled={isSubmitting}
+                className="flex min-h-[46px] flex-[1.5] items-center justify-center gap-1.5 rounded-xl bg-[#2D5A3D] px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-[#22462F] disabled:opacity-60"
               >
-                <span>Send OTP</span>
-                <ArrowRight className="h-4 w-4" />
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Logging in…</span>
+                  </>
+                ) : (
+                  <>
+                    <span>{isOTPAllow ? 'Send OTP' : 'Continue'}</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </>
+                )}
               </button>
             </div>
           </form>

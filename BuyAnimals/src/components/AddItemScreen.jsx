@@ -17,7 +17,7 @@ import {
   Truck,
   X,
 } from 'lucide-react';
-import { compressImageToBase64 } from '../services/animalStorage';
+import { compressImageToBase64, isOTPAllow } from '../services/animalStorage';
 import { reverseGeocodeArea, searchLocations } from '../hooks/useGeolocation';
 import { useKeyboardAvoidance } from '../hooks/useKeyboardAvoidance';
 import { DELIVERY_OPTIONS } from '../utils/formatters';
@@ -30,6 +30,23 @@ function toTitleCaseWords(value) {
     /(^|\s+)([a-z])/g,
     (_, space, ch) => `${space}${ch.toUpperCase()}`
   );
+}
+
+function toSentenceFirstLetterUpper(value) {
+  return String(value || '').replace(
+    /^(\s*)([a-z])/,
+    (_, leading, ch) => `${leading}${ch.toUpperCase()}`
+  );
+}
+
+function formatPriceWithCommas(value) {
+  const digits = String(value || '').replace(/\D/g, '');
+  if (!digits) return '';
+  return Number(digits).toLocaleString('en-IN');
+}
+
+function parsePriceDigits(value) {
+  return Number(String(value || '').replace(/\D/g, '')) || 0;
 }
 
 function MiniMapController({ coords }) {
@@ -90,7 +107,8 @@ export default function AddItemScreen({
   onCancel,
   onSubmitListing,
 }) {
-  const fileInputRef = useRef(null);
+  const cameraInputRef = useRef(null);
+  const galleryInputRef = useRef(null);
   const defaultCategory = categories?.[0]?.id || 'Cows';
 
   const [photoBase64, setPhotoBase64] = useState('');
@@ -104,7 +122,7 @@ export default function AddItemScreen({
   const [isFree, setIsFree] = useState(false);
   const [price, setPrice] = useState('');
   const [quantity, setQuantity] = useState('1');
-  const [deliveryOption, setDeliveryOption] = useState(DELIVERY_OPTIONS[1].id);
+  const [deliveryOption, setDeliveryOption] = useState(DELIVERY_OPTIONS[0].id);
   const [phone, setPhone] = useState(defaultPhone);
   const [sameAsContact, setSameAsContact] = useState(true);
   const [whatsapp, setWhatsapp] = useState('');
@@ -119,12 +137,14 @@ export default function AddItemScreen({
   const [isLocatingPin, setIsLocatingPin] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [isLocationSearchOpen, setIsLocationSearchOpen] = useState(false);
   const [isSearchingLocation, setIsSearchingLocation] = useState(false);
   const [searchResults, setSearchResults] = useState([]);
   const [searchAttempted, setSearchAttempted] = useState(false);
 
   const [errorMessage, setErrorMessage] = useState('');
   const [pendingListing, setPendingListing] = useState(null);
+  const [isPublishingDirect, setIsPublishingDirect] = useState(false);
 
   const handleFileChange = async (event) => {
     const file = event.target.files?.[0];
@@ -188,6 +208,7 @@ export default function AddItemScreen({
     setAreaName(item.areaName);
     setSearchResults([]);
     setSearchAttempted(false);
+    setIsLocationSearchOpen(false);
   };
 
   const handleDiscard = () => {
@@ -199,7 +220,7 @@ export default function AddItemScreen({
     setIsFree(false);
     setPrice('');
     setQuantity('1');
-    setDeliveryOption(DELIVERY_OPTIONS[1].id);
+    setDeliveryOption(DELIVERY_OPTIONS[0].id);
     setPhone(defaultPhone);
     setSameAsContact(true);
     setWhatsapp('');
@@ -207,12 +228,13 @@ export default function AddItemScreen({
     setCoords({ lat: initialLocation.lat, lng: initialLocation.lng });
     setAreaName(initialLocation.areaName);
     setSearchQuery('');
+    setIsLocationSearchOpen(false);
     setSearchResults([]);
     setSearchAttempted(false);
     setErrorMessage('');
   };
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
     setErrorMessage('');
 
@@ -224,7 +246,8 @@ export default function AddItemScreen({
       setErrorMessage('Please enter the breed or animal name.');
       return;
     }
-    if (!isFree && (!price || Number(price) <= 0)) {
+    const numericPrice = parsePriceDigits(price);
+    if (!isFree && numericPrice <= 0) {
       setErrorMessage('Please enter a valid price or switch on "Free".');
       return;
     }
@@ -240,10 +263,10 @@ export default function AddItemScreen({
 
     const numericQty = Math.max(1, parseInt(quantity, 10) || 1);
 
-    setPendingListing({
+    const listingPayload = {
       breedName: toTitleCaseWords(breedName).trim(),
       category,
-      price: isFree ? 0 : Number(price),
+      price: isFree ? 0 : numericPrice,
       isFree,
       quantity: numericQty,
       deliveryOption,
@@ -253,8 +276,22 @@ export default function AddItemScreen({
       lat: coords.lat,
       lng: coords.lng,
       areaName,
-      description: description.trim(),
-    });
+      description: toSentenceFirstLetterUpper(description).trim(),
+    };
+
+    if (!isOTPAllow) {
+      setIsPublishingDirect(true);
+      try {
+        await onSubmitListing(listingPayload, '1234');
+      } catch (err) {
+        setErrorMessage(err?.message || 'Failed to publish listing.');
+      } finally {
+        setIsPublishingDirect(false);
+      }
+      return;
+    }
+
+    setPendingListing(listingPayload);
   };
 
   const selectedCatObj =
@@ -296,13 +333,17 @@ export default function AddItemScreen({
       <button
         type="submit"
         form="post-animal-form"
-        disabled={isCompressing}
+        disabled={isCompressing || isPublishingDirect}
         className={`inline-flex items-center justify-center gap-1.5 rounded-full bg-[#2D5A3D] font-bold text-white shadow-sm transition-colors hover:bg-[#22462F] active:scale-[0.98] disabled:opacity-60 ${
           isMobileBar ? 'min-h-[44px] flex-[1.4] px-4 text-xs' : 'min-h-[40px] px-5 text-xs sm:text-sm'
         }`}
       >
-        <Check className="h-4 w-4" />
-        <span>Publish</span>
+        {isPublishingDirect ? (
+          <Loader2 className="h-4 w-4 animate-spin" />
+        ) : (
+          <Check className="h-4 w-4" />
+        )}
+        <span>{isPublishingDirect ? 'Publishing…' : 'Publish'}</span>
       </button>
     </div>
   );
@@ -353,7 +394,15 @@ export default function AddItemScreen({
               </div>
 
               <input
-                ref={fileInputRef}
+                ref={cameraInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={handleFileChange}
+                className="hidden"
+              />
+              <input
+                ref={galleryInputRef}
                 type="file"
                 accept="image/*"
                 onChange={handleFileChange}
@@ -368,10 +417,30 @@ export default function AddItemScreen({
                       alt="Selected animal preview"
                       className="h-full w-full object-contain"
                     />
+                    {/* Mobile: 2 explicit replace actions (Camera + Gallery) */}
+                    <div className="absolute right-3 bottom-3 flex items-center gap-2 sm:hidden">
+                      <button
+                        type="button"
+                        onClick={() => cameraInputRef.current?.click()}
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[#2D5A3D]/95 px-3 py-1.5 text-xs font-bold text-white shadow-md backdrop-blur-xs active:scale-[0.98]"
+                      >
+                        <Camera className="h-3.5 w-3.5" />
+                        <span>Camera</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => galleryInputRef.current?.click()}
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[#1F2933]/90 px-3 py-1.5 text-xs font-bold text-white shadow-md backdrop-blur-xs active:scale-[0.98]"
+                      >
+                        <ImagePlus className="h-3.5 w-3.5" />
+                        <span>Gallery</span>
+                      </button>
+                    </div>
+                    {/* Desktop: Replace Photo */}
                     <button
                       type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="absolute right-3 bottom-3 inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[#1F2933]/85 px-3.5 py-1.5 text-xs font-bold text-white shadow-md backdrop-blur-xs transition-colors hover:bg-[#1F2933]"
+                      onClick={() => galleryInputRef.current?.click()}
+                      className="absolute right-3 bottom-3 hidden min-h-[40px] items-center gap-1.5 rounded-full bg-[#1F2933]/85 px-3.5 py-1.5 text-xs font-bold text-white shadow-md backdrop-blur-xs transition-colors hover:bg-[#1F2933] sm:inline-flex"
                     >
                       <RefreshCw className="h-3.5 w-3.5" />
                       <span>Replace Photo</span>
@@ -379,36 +448,82 @@ export default function AddItemScreen({
                   </div>
                 </div>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={isCompressing}
-                  className="animated-photo-frame mt-4 flex min-h-[240px] w-full flex-1 flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-[#B7C7BA] p-6 text-center transition-all hover:border-[#2D5A3D] active:scale-[0.99]"
-                >
-                  {isCompressing ? (
-                    <>
-                      <Loader2 className="h-9 w-9 animate-spin text-[#2D5A3D]" />
-                      <p className="text-sm font-bold text-[#2D5A3D]">
-                        Compressing photo…
-                      </p>
-                    </>
-                  ) : (
-                    <>
-                      <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/95 text-[#2D5A3D] shadow-sm">
-                        <Camera className="h-7 w-7" />
-                      </div>
-                      <div className="rounded-2xl bg-white/85 px-4 py-2 backdrop-blur-xs">
-                        <p className="text-sm font-bold text-[#1F2933]">
-                          Tap to capture or choose photo
+                <>
+                  {/* Mobile View: 2 explicit options — Capture Camera & Choose Gallery */}
+                  <div className="animated-photo-frame mt-4 flex min-h-[220px] w-full flex-col items-center justify-center gap-4 rounded-2xl border-2 border-dashed border-[#B7C7BA] p-5 text-center sm:hidden">
+                    {isCompressing ? (
+                      <>
+                        <Loader2 className="h-9 w-9 animate-spin text-[#2D5A3D]" />
+                        <p className="text-sm font-bold text-[#2D5A3D]">
+                          Compressing photo…
                         </p>
-                        <p className="mt-0.5 flex items-center justify-center gap-1 text-xs text-[#5F6C72]">
-                          <ImagePlus className="h-3.5 w-3.5" />
-                          <span>Full photo fits cleanly without cropping</span>
+                      </>
+                    ) : (
+                      <>
+                        <div className="rounded-2xl bg-white/90 px-4 py-2 backdrop-blur-xs">
+                          <p className="text-sm font-bold text-[#1F2933]">
+                            Add Animal Photo
+                          </p>
+                          <p className="mt-0.5 text-[11px] font-medium text-[#5F6C72]">
+                            Full photo fits cleanly without cropping
+                          </p>
+                        </div>
+
+                        <div className="grid w-full max-w-xs grid-cols-2 gap-3">
+                          <button
+                            type="button"
+                            onClick={() => cameraInputRef.current?.click()}
+                            className="flex min-h-[54px] flex-col items-center justify-center gap-1.5 rounded-2xl bg-[#2D5A3D] px-3 py-3 text-xs font-bold text-white shadow-sm active:scale-[0.98]"
+                          >
+                            <Camera className="h-5 w-5" />
+                            <span>Take Photo</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => galleryInputRef.current?.click()}
+                            className="flex min-h-[54px] flex-col items-center justify-center gap-1.5 rounded-2xl border border-[#D8CFBE] bg-white px-3 py-3 text-xs font-bold text-[#1F2933] shadow-sm active:scale-[0.98]"
+                          >
+                            <ImagePlus className="h-5 w-5 text-[#2D5A3D]" />
+                            <span>From Gallery</span>
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  {/* Desktop View */}
+                  <button
+                    type="button"
+                    onClick={() => galleryInputRef.current?.click()}
+                    disabled={isCompressing}
+                    className="animated-photo-frame mt-4 hidden min-h-[240px] w-full flex-1 flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-[#B7C7BA] p-6 text-center transition-all hover:border-[#2D5A3D] active:scale-[0.99] sm:flex"
+                  >
+                    {isCompressing ? (
+                      <>
+                        <Loader2 className="h-9 w-9 animate-spin text-[#2D5A3D]" />
+                        <p className="text-sm font-bold text-[#2D5A3D]">
+                          Compressing photo…
                         </p>
-                      </div>
-                    </>
-                  )}
-                </button>
+                      </>
+                    ) : (
+                      <>
+                        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/95 text-[#2D5A3D] shadow-sm">
+                          <Camera className="h-7 w-7" />
+                        </div>
+                        <div className="rounded-2xl bg-white/85 px-4 py-2 backdrop-blur-xs">
+                          <p className="text-sm font-bold text-[#1F2933]">
+                            Tap to capture or choose photo
+                          </p>
+                          <p className="mt-0.5 flex items-center justify-center gap-1 text-xs text-[#5F6C72]">
+                            <ImagePlus className="h-3.5 w-3.5" />
+                            <span>Full photo fits cleanly without cropping</span>
+                          </p>
+                        </div>
+                      </>
+                    )}
+                  </button>
+                </>
               )}
             </div>
 
@@ -568,12 +683,12 @@ export default function AddItemScreen({
                         </span>
                         <input
                           id="listing-price"
-                          type="number"
-                          min="1"
-                          step="1"
+                          type="text"
                           inputMode="numeric"
                           value={price}
-                          onChange={(e) => setPrice(e.target.value)}
+                          onChange={(e) =>
+                            setPrice(formatPriceWithCommas(e.target.value))
+                          }
                           placeholder="Amount in INR"
                           className="min-h-[46px] w-full rounded-xl border border-[#D8CFBE] bg-[#FAF7F2] py-2.5 pr-3.5 pl-8 text-sm font-semibold text-[#1F2933] placeholder:text-[#9AA3A7] focus:border-[#2D5A3D] focus:bg-white focus:outline-none"
                         />
@@ -744,7 +859,9 @@ export default function AddItemScreen({
                     id="listing-notes"
                     rows={3}
                     value={description}
-                    onChange={(e) => setDescription(e.target.value)}
+                    onChange={(e) =>
+                      setDescription(toSentenceFirstLetterUpper(e.target.value))
+                    }
                     placeholder="Share age, vaccination status, milk yield, temperament, or feeding habits..."
                     className="mt-1.5 w-full rounded-xl border border-[#D8CFBE] bg-[#FAF7F2] px-3.5 py-2.5 text-sm font-medium text-[#1F2933] placeholder:text-[#9AA3A7] focus:border-[#2D5A3D] focus:bg-white focus:outline-none"
                   />
@@ -752,9 +869,9 @@ export default function AddItemScreen({
               </div>
             </div>
 
-            {/* Section 3: Pickup Location (Clean full-width toolbar + map) */}
+            {/* Section 3: Pickup Location */}
             <div className="rounded-3xl border border-[#E5DEC9] bg-white p-4 shadow-xs sm:p-5 lg:col-span-12">
-              <div className="flex flex-col gap-3 border-b border-[#F2EDE4] pb-3.5 lg:flex-row lg:items-center lg:justify-between">
+              <div className="flex items-center justify-between gap-2.5 border-b border-[#F2EDE4] pb-3.5">
                 <div className="flex min-w-0 items-center gap-2.5">
                   <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#2D5A3D] text-xs font-extrabold text-white">
                     3
@@ -770,60 +887,80 @@ export default function AddItemScreen({
                   </div>
                 </div>
 
-                {/* Search Bar + My Current Location inline */}
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center lg:w-[540px]">
-                  <div className="flex flex-1 gap-2">
-                    <div className="relative flex-1">
-                      <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#6B767B]" />
-                      <input
-                        type="text"
-                        value={searchQuery}
-                        onChange={(e) => {
-                          setSearchQuery(e.target.value);
-                          if (!e.target.value.trim()) {
-                            setSearchResults([]);
-                            setSearchAttempted(false);
-                          }
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            handleSearchLocation();
-                          }
-                        }}
-                        placeholder="Search area, village, or city..."
-                        className="min-h-[42px] w-full rounded-xl border border-[#D8CFBE] bg-[#FAF7F2] py-2 pr-3 pl-9 text-sm font-medium text-[#1F2933] placeholder:text-[#9AA3A7] focus:border-[#2D5A3D] focus:bg-white focus:outline-none"
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleSearchLocation}
-                      disabled={isSearchingLocation || !searchQuery.trim()}
-                      className="inline-flex min-h-[42px] shrink-0 items-center rounded-xl bg-[#2D5A3D] px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-[#22462F] disabled:opacity-50"
-                    >
-                      {isSearchingLocation ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        'Search'
-                      )}
-                    </button>
-                  </div>
+                {/* Right-side actions: Search toggle icon + My Current Location */}
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsLocationSearchOpen((prev) => !prev)}
+                    aria-label="Search pickup location"
+                    aria-expanded={isLocationSearchOpen}
+                    title="Search area, village, or city"
+                    className={`flex h-10 w-10 items-center justify-center rounded-xl border transition-colors ${
+                      isLocationSearchOpen
+                        ? 'border-[#2D5A3D] bg-[#2D5A3D] text-white'
+                        : 'border-[#D8CFBE] bg-[#FAF7F2] text-[#2D5A3D] hover:border-[#2D5A3D] hover:bg-[#EAF2EC]'
+                    }`}
+                  >
+                    <Search className="h-4 w-4" />
+                  </button>
 
                   <button
                     type="button"
                     onClick={handleUseCurrentLocation}
                     disabled={isLocatingPin}
-                    className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#2D5A3D]/30 bg-[#EAF2EC] px-3.5 py-2 text-xs font-bold text-[#2D5A3D] transition-colors hover:bg-[#DCEBDD] disabled:opacity-60"
+                    aria-label="Use my current location"
+                    title="Use my current location"
+                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#2D5A3D]/30 bg-[#EAF2EC] text-xs font-bold text-[#2D5A3D] transition-colors hover:bg-[#DCEBDD] disabled:opacity-60 sm:w-auto sm:px-3"
                   >
                     {isLocatingPin ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <Loader2 className="h-4 w-4 animate-spin" />
                     ) : (
-                      <Crosshair className="h-3.5 w-3.5" />
+                      <Crosshair className="h-4 w-4" />
                     )}
-                    <span>My Current Location</span>
+                    <span className="hidden sm:inline">My Current Location</span>
                   </button>
                 </div>
               </div>
+
+              {isLocationSearchOpen && (
+                <div className="mt-3 flex gap-2">
+                  <div className="relative flex-1">
+                    <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#6B767B]" />
+                    <input
+                      type="text"
+                      autoFocus
+                      value={searchQuery}
+                      onChange={(e) => {
+                        setSearchQuery(e.target.value);
+                        if (!e.target.value.trim()) {
+                          setSearchResults([]);
+                          setSearchAttempted(false);
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleSearchLocation();
+                        }
+                      }}
+                      placeholder="Search area, village, or city..."
+                      className="min-h-[42px] w-full rounded-xl border border-[#D8CFBE] bg-[#FAF7F2] py-2 pr-3 pl-9 text-sm font-medium text-[#1F2933] placeholder:text-[#9AA3A7] focus:border-[#2D5A3D] focus:bg-white focus:outline-none"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleSearchLocation}
+                    disabled={isSearchingLocation || !searchQuery.trim()}
+                    className="inline-flex min-h-[42px] shrink-0 items-center rounded-xl bg-[#2D5A3D] px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-[#22462F] disabled:opacity-50"
+                  >
+                    {isSearchingLocation ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      'Search'
+                    )}
+                  </button>
+                </div>
+              )}
 
               {searchResults.length > 0 && (
                 <div className="mt-3 max-h-44 overflow-y-auto rounded-2xl border border-[#D8CFBE] bg-[#FAF7F2] shadow-sm">
@@ -870,14 +1007,9 @@ export default function AddItemScreen({
                 </div>
               </div>
 
-              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-[#6B767B]">
-                <span>
-                  Tap anywhere on the map or drag the blue pin to adjust your pickup spot.
-                </span>
-                <span className="rounded-full bg-[#FAF7F2] px-2.5 py-0.5 font-semibold text-[#5F6C72]">
-                  {coords.lat.toFixed(4)}, {coords.lng.toFixed(4)}
-                </span>
-              </div>
+              <p className="mt-2.5 text-[11px] font-medium text-[#6B767B]">
+                Tap anywhere on the map to select your location.
+              </p>
             </div>
           </div>
         </form>

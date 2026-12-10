@@ -16,7 +16,7 @@ import {
   User,
   Users,
 } from 'lucide-react';
-import { fetchAdminDashboardApi } from '../services/animalStorage';
+import { fetchAdminDashboardApi, isOTPAllow } from '../services/animalStorage';
 import { formatListingPrice } from '../utils/formatters';
 import OtpVerificationModal from './OtpVerificationModal';
 import SubpageHeader from './SubpageHeader';
@@ -55,6 +55,19 @@ export default function AdminDashboardScreen({
   const [pendingDelete, setPendingDelete] = useState(null);
 
   const adminPhone = userProfile?.phone || '';
+
+  const handleRequestDelete = async (item) => {
+    if (isOTPAllow) {
+      setPendingDelete(item);
+      return;
+    }
+    try {
+      await onDeleteListing(item.id, '1234');
+      loadDashboard();
+    } catch (err) {
+      setError(err?.message || 'Failed to delete listing.');
+    }
+  };
 
   const loadDashboard = useCallback(async () => {
     setIsLoading(true);
@@ -485,7 +498,7 @@ export default function AdminDashboardScreen({
                               )}
                               <button
                                 type="button"
-                                onClick={() => setPendingDelete(item)}
+                                onClick={() => handleRequestDelete(item)}
                                 title="Delete listing"
                                 className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-red-200 bg-white text-red-700 hover:bg-red-50"
                               >
@@ -552,7 +565,7 @@ export default function AdminDashboardScreen({
                           </button>
                           <button
                             type="button"
-                            onClick={() => setPendingDelete(item)}
+                            onClick={() => handleRequestDelete(item)}
                             className="min-h-[40px] flex-1 rounded-xl border border-red-200 bg-white px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-50"
                           >
                             Delete
