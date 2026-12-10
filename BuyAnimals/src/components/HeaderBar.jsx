@@ -152,9 +152,14 @@ export default function HeaderBar({
               title="BuyAnimals Home"
             >
               <BrandEmblem />
-              <span className="text-lg font-extrabold tracking-tight text-[#1F2933]">
-                BuyAnimals
-              </span>
+              <div className="leading-tight">
+                <span className="block text-lg font-extrabold tracking-tight text-[#1F2933]">
+                  BuyAnimals
+                </span>
+                <span className="block text-[11px] font-medium text-[#5F6C72]">
+                  Local pets &amp; livestock
+                </span>
+              </div>
             </button>
 
             <button

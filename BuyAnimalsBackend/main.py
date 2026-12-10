@@ -7,7 +7,7 @@ import os
 import re
 import uuid
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 from urllib.parse import quote
 
@@ -41,6 +41,7 @@ COMMON_OTP = "1234"
 # Set True to enforce manual OTP verification; False disables and bypasses OTP everywhere
 isOTPAllow = False
 ADMIN_PHONE_KEY = "6305784457"
+GA_MEASUREMENT_ID = os.environ.get("GA_MEASUREMENT_ID", "").strip()
 
 
 class CreateAnimalPayload(BaseModel):
@@ -97,6 +98,14 @@ class UpdateUserLocationPayload(BaseModel):
     areaName: str = ""
     lat: float
     lng: float
+
+
+class TrackVisitPayload(BaseModel):
+    visitorId: str = Field(..., min_length=2)
+    phone: str = ""
+    pagePath: str = "/"
+    areaName: str = ""
+    deviceType: str = ""
 
 
 @asynccontextmanager
@@ -173,6 +182,7 @@ def get_app_config():
         "categories": merged_categories,
         "customCategories": custom_categories,
         "isOTPAllow": isOTPAllow,
+        "gaMeasurementId": GA_MEASUREMENT_ID,
     }
 
 
@@ -741,6 +751,260 @@ def get_user_profile(phone: str):
     return {"profile": row_to_profile(row)}
 
 
+def _parse_iso_utc(value: str) -> datetime | None:
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(
+            timezone.utc
+        )
+    except ValueError:
+        return None
+
+
+def _build_visitor_analytics(visit_rows, users: list[dict]) -> dict:
+    now = datetime.now(timezone.utc)
+    day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    week_start = day_start - timedelta(days=6)
+    month_start = day_start.replace(day=1)
+    year_start = day_start.replace(month=1, day=1)
+
+    profile_by_phone = {}
+    for u in users:
+        pk = normalize_phone_key(u.get("phone", ""))
+        if pk:
+            profile_by_phone[pk] = u
+
+    # Time-series buckets
+    day_buckets = [
+        (day_start - timedelta(days=offset))
+        for offset in range(6, -1, -1)
+    ]
+    day_bucket_map = {
+        dt.strftime("%Y-%m-%d"): {"label": dt.strftime("%b %d"), "visitors": set(), "visits": 0}
+        for dt in day_buckets
+    }
+
+    week_buckets = [
+        (day_start - timedelta(days=offset * 7 + 6), day_start - timedelta(days=offset * 7))
+        for offset in range(3, -1, -1)
+    ]
+    week_bucket_stats = [
+        {
+            "start": ws,
+            "end": we + timedelta(days=1),
+            "label": "This Week" if idx == 3 else f"{ws.strftime('%b %d')}",
+            "visitors": set(),
+            "visits": 0,
+        }
+        for idx, (ws, we) in enumerate(week_buckets)
+    ]
+
+    month_buckets = []
+    cur_y, cur_m = now.year, now.month
+    for offset in range(5, -1, -1):
+        m = cur_m - offset
+        y = cur_y
+        while m <= 0:
+            m += 12
+            y -= 1
+        month_buckets.append(f"{y:04d}-{m:02d}")
+    month_bucket_map = {
+        ym: {
+            "label": datetime.strptime(ym + "-01", "%Y-%m-%d").strftime("%b %y"),
+            "visitors": set(),
+            "visits": 0,
+        }
+        for ym in month_buckets
+    }
+
+    year_bucket_map: dict[str, dict] = {}
+
+    all_visitors: set[str] = set()
+    day_visitors: set[str] = set()
+    week_visitors: set[str] = set()
+    month_visitors: set[str] = set()
+    year_visitors: set[str] = set()
+    day_visits = week_visits = month_visits = year_visits = 0
+
+    per_visitor: dict[str, dict] = {}
+
+    for row in visit_rows:
+        vid = row["visitor_id"]
+        dt = _parse_iso_utc(row["visited_at"])
+        if not vid or not dt:
+            continue
+
+        all_visitors.add(vid)
+        entry = per_visitor.get(vid)
+        if not entry:
+            entry = {
+                "visitorId": vid,
+                "phone": row["phone"] or "",
+                "deviceType": row["device_type"] or "Desktop",
+                "areaName": row["area_name"] or "",
+                "lastPath": row["page_path"] or "/",
+                "lastVisitedAt": row["visited_at"],
+                "dayCount": 0,
+                "weekCount": 0,
+                "monthCount": 0,
+                "yearCount": 0,
+                "totalCount": 0,
+            }
+            per_visitor[vid] = entry
+
+        entry["totalCount"] += 1
+        if row["visited_at"] >= entry["lastVisitedAt"]:
+            entry["lastVisitedAt"] = row["visited_at"]
+            entry["lastPath"] = row["page_path"] or "/"
+            if row["phone"]:
+                entry["phone"] = row["phone"]
+            if row["area_name"]:
+                entry["areaName"] = row["area_name"]
+            if row["device_type"]:
+                entry["deviceType"] = row["device_type"]
+        elif not entry["phone"] and row["phone"]:
+            entry["phone"] = row["phone"]
+
+        if dt >= day_start:
+            day_visits += 1
+            day_visitors.add(vid)
+            entry["dayCount"] += 1
+        if dt >= week_start:
+            week_visits += 1
+            week_visitors.add(vid)
+            entry["weekCount"] += 1
+        if dt >= month_start:
+            month_visits += 1
+            month_visitors.add(vid)
+            entry["monthCount"] += 1
+        if dt >= year_start:
+            year_visits += 1
+            year_visitors.add(vid)
+            entry["yearCount"] += 1
+
+        d_key = dt.strftime("%Y-%m-%d")
+        if d_key in day_bucket_map:
+            day_bucket_map[d_key]["visits"] += 1
+            day_bucket_map[d_key]["visitors"].add(vid)
+
+        for wb in week_bucket_stats:
+            if wb["start"] <= dt < wb["end"]:
+                wb["visits"] += 1
+                wb["visitors"].add(vid)
+                break
+
+        m_key = dt.strftime("%Y-%m")
+        if m_key in month_bucket_map:
+            month_bucket_map[m_key]["visits"] += 1
+            month_bucket_map[m_key]["visitors"].add(vid)
+
+        y_key = dt.strftime("%Y")
+        if y_key not in year_bucket_map:
+            year_bucket_map[y_key] = {"label": y_key, "visitors": set(), "visits": 0}
+        year_bucket_map[y_key]["visits"] += 1
+        year_bucket_map[y_key]["visitors"].add(vid)
+
+    per_user_list = []
+    for entry in per_visitor.values():
+        pk = normalize_phone_key(entry["phone"])
+        prof = profile_by_phone.get(pk) if pk else None
+        display_name = (
+            prof["name"]
+            if prof and prof.get("name")
+            else (entry["phone"] or f"Guest #{entry['visitorId'][-6:]}")
+        )
+        per_user_list.append(
+            {
+                **entry,
+                "displayName": display_name,
+            }
+        )
+
+    per_user_list.sort(
+        key=lambda item: (-item["dayCount"], -item["totalCount"], item["lastVisitedAt"]),
+        reverse=False,
+    )
+    per_user_list.sort(key=lambda item: item["lastVisitedAt"], reverse=True)
+    per_user_list.sort(key=lambda item: item["totalCount"], reverse=True)
+
+    return {
+        "summary": {
+            "totalUniqueVisitors": len(all_visitors),
+            "totalVisits": len(visit_rows),
+            "day": {"uniqueUsers": len(day_visitors), "totalVisits": day_visits},
+            "week": {"uniqueUsers": len(week_visitors), "totalVisits": week_visits},
+            "month": {"uniqueUsers": len(month_visitors), "totalVisits": month_visits},
+            "year": {"uniqueUsers": len(year_visitors), "totalVisits": year_visits},
+        },
+        "series": {
+            "day": [
+                {
+                    "label": b["label"],
+                    "uniqueUsers": len(b["visitors"]),
+                    "visits": b["visits"],
+                }
+                for b in day_bucket_map.values()
+            ],
+            "week": [
+                {
+                    "label": wb["label"],
+                    "uniqueUsers": len(wb["visitors"]),
+                    "visits": wb["visits"],
+                }
+                for wb in week_bucket_stats
+            ],
+            "month": [
+                {
+                    "label": b["label"],
+                    "uniqueUsers": len(b["visitors"]),
+                    "visits": b["visits"],
+                }
+                for b in month_bucket_map.values()
+            ],
+            "year": [
+                {
+                    "label": b["label"],
+                    "uniqueUsers": len(b["visitors"]),
+                    "visits": b["visits"],
+                }
+                for _, b in sorted(year_bucket_map.items())
+            ],
+        },
+        "perUser": per_user_list[:100],
+        "gaMeasurementId": GA_MEASUREMENT_ID,
+    }
+
+
+@app.post("/api/analytics/visit")
+def track_site_visit(payload: TrackVisitPayload, request: Request):
+    ua = (request.headers.get("user-agent") or "")[:240]
+    device = payload.deviceType.strip() or (
+        "Mobile" if any(k in ua.lower() for k in ("mobile", "iphone", "android")) else "Desktop"
+    )
+    now_iso = utc_now_iso()
+    visit_id = f"vis-{uuid.uuid4().hex[:14]}"
+    with get_db() as conn:
+        conn.execute(
+            """
+            INSERT INTO site_visits (
+                id, visitor_id, phone, page_path, area_name, device_type, user_agent, visited_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                visit_id,
+                payload.visitorId.strip()[:80],
+                payload.phone.strip()[:30],
+                (payload.pagePath.strip() or "/")[:200],
+                payload.areaName.strip()[:120],
+                device[:30],
+                ua,
+                now_iso,
+            ),
+        )
+    return {"recorded": True}
+
+
 @app.get("/api/admin/dashboard")
 def get_admin_dashboard(phone: Optional[str] = Query(default=None)):
     if phone and normalize_phone_key(phone) != ADMIN_PHONE_KEY:
@@ -765,10 +1029,15 @@ def get_admin_dashboard(phone: Optional[str] = Query(default=None)):
         db_size_bytes = get_db_size_bytes(conn)
         month_key = datetime.now(timezone.utc).strftime("%Y-%m")
         api_metrics = get_api_metrics(conn, month_key)
+        visit_rows = conn.execute(
+            "SELECT visitor_id, phone, page_path, area_name, device_type, visited_at "
+            "FROM site_visits ORDER BY visited_at DESC"
+        ).fetchall()
 
     animals = [row_to_animal(r) for r in animal_rows]
     users = [row_to_profile(r) for r in user_rows]
     custom_categories = [dict(r) for r in category_rows]
+    analytics = _build_visitor_analytics(visit_rows, users)
 
     category_counts: dict[str, int] = {}
     for a in animals:
@@ -824,6 +1093,7 @@ def get_admin_dashboard(phone: Optional[str] = Query(default=None)):
         "animals": animals,
         "users": enriched_users,
         "customCategories": custom_categories,
+        "analytics": analytics,
     }
 
 
@@ -946,8 +1216,19 @@ def _inject_og_meta(html_text: str, meta_block: str) -> str:
 
 
 def _inject_seo_meta(html_text: str, seo_block: str) -> str:
+    ga_snippet = ""
+    if GA_MEASUREMENT_ID:
+        safe_ga = html.escape(GA_MEASUREMENT_ID, quote=True)
+        ga_snippet = (
+            f'\n    <script async src="https://www.googletagmanager.com/gtag/js?id={safe_ga}"></script>'
+            "\n    <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}"
+            f"gtag('js',new Date());gtag('config','{safe_ga}');</script>"
+        )
     return _replace_block(
-        html_text, "<!-- SEO_META_START -->", "<!-- SEO_META_END -->", seo_block
+        html_text,
+        "<!-- SEO_META_START -->",
+        "<!-- SEO_META_END -->",
+        seo_block + ga_snippet,
     )
 
 

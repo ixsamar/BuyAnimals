@@ -194,6 +194,48 @@ export async function fetchAdminDashboardApi(phone = '') {
   return apiRequest(`/api/admin/dashboard${query}`);
 }
 
+const VISITOR_ID_STORAGE_KEY = 'buyanimals_visitor_id_v1';
+
+export function getOrCreateVisitorId() {
+  try {
+    const existing = localStorage.getItem(VISITOR_ID_STORAGE_KEY);
+    if (existing) return existing;
+    const generated =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? `vis-${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`
+        : `vis-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem(VISITOR_ID_STORAGE_KEY, generated);
+    return generated;
+  } catch {
+    return `vis-anon-${Date.now().toString(36)}`;
+  }
+}
+
+export async function trackVisitApi({
+  visitorId,
+  phone = '',
+  pagePath = '/',
+  areaName = '',
+  deviceType = '',
+}) {
+  try {
+    await fetch('/api/analytics/visit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        visitorId,
+        phone,
+        pagePath,
+        areaName,
+        deviceType,
+      }),
+      keepalive: true,
+    });
+  } catch {
+    // Non-blocking analytics call
+  }
+}
+
 export function isAdminPhone(phone) {
   return phonesMatch(phone, ADMIN_PHONE);
 }

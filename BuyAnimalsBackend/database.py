@@ -183,6 +183,18 @@ def init_db() -> None:
             updated_at TEXT NOT NULL
         )
         """,
+        """
+        CREATE TABLE IF NOT EXISTS site_visits (
+            id TEXT PRIMARY KEY,
+            visitor_id TEXT NOT NULL,
+            phone TEXT NOT NULL DEFAULT '',
+            page_path TEXT NOT NULL DEFAULT '/',
+            area_name TEXT NOT NULL DEFAULT '',
+            device_type TEXT NOT NULL DEFAULT 'Desktop',
+            user_agent TEXT NOT NULL DEFAULT '',
+            visited_at TEXT NOT NULL
+        )
+        """,
     ]
 
     with get_db() as conn:
@@ -191,6 +203,13 @@ def init_db() -> None:
 
         for stmt in ddl_statements:
             conn.execute(stmt)
+
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_site_visits_visited_at ON site_visits (visited_at DESC)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_site_visits_visitor_id ON site_visits (visitor_id)"
+        )
 
         # Safely migrate existing user_profiles table if created before location tracking
         if IS_POSTGRES:

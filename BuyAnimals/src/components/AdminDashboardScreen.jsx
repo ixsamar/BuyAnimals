@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Activity,
   AlertTriangle,
+  BarChart3,
   CheckCircle2,
   Database,
   ExternalLink,
@@ -10,8 +12,10 @@ import {
   Layers,
   Loader2,
   MapPin,
+  Monitor,
   RefreshCw,
   Search,
+  Smartphone,
   Trash2,
   User,
   Users,
@@ -50,7 +54,8 @@ export default function AdminDashboardScreen({
   const [dashboard, setDashboard] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
-  const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'listings' | 'reported' | 'users'
+  const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'listings' | 'reported' | 'users' | 'visitors'
+  const [visitStep, setVisitStep] = useState('day'); // 'day' | 'week' | 'month' | 'year'
   const [searchTerm, setSearchTerm] = useState('');
   const [pendingDelete, setPendingDelete] = useState(null);
 
@@ -130,6 +135,39 @@ export default function AdminDashboardScreen({
     () => dashboard?.customCategories || [],
     [dashboard?.customCategories]
   );
+  const analytics = dashboard?.analytics || {};
+  const analyticsSummary = analytics.summary || {};
+  const analyticsSeries = useMemo(
+    () => analytics.series || {},
+    [analytics.series]
+  );
+  const analyticsPerUser = useMemo(
+    () => analytics.perUser || [],
+    [analytics.perUser]
+  );
+
+  const sortedPerUser = useMemo(() => {
+    const fieldMap = {
+      day: 'dayCount',
+      week: 'weekCount',
+      month: 'monthCount',
+      year: 'yearCount',
+    };
+    const key = fieldMap[visitStep] || 'totalCount';
+    return [...analyticsPerUser].sort(
+      (a, b) =>
+        (b[key] ?? 0) - (a[key] ?? 0) || (b.totalCount ?? 0) - (a.totalCount ?? 0)
+    );
+  }, [analyticsPerUser, visitStep]);
+
+  const activeStepSeries = useMemo(
+    () => analyticsSeries[visitStep] || [],
+    [analyticsSeries, visitStep]
+  );
+  const maxStepVisits = useMemo(
+    () => Math.max(1, ...activeStepSeries.map((s) => s.visits || 0)),
+    [activeStepSeries]
+  );
 
   const filteredAnimals = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -204,7 +242,7 @@ export default function AdminDashboardScreen({
         ) : (
           <>
             {/* Top KPI Grid */}
-            <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-5">
               <div className="rounded-2xl border border-[#E5DEC9] bg-white p-4 shadow-xs">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold tracking-wide text-[#5F6C72] uppercase">
@@ -281,6 +319,24 @@ export default function AdminDashboardScreen({
                   </span>
                 </p>
               </div>
+
+              <div className="col-span-2 rounded-2xl border border-[#E5DEC9] bg-white p-4 shadow-xs sm:col-span-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold tracking-wide text-[#5F6C72] uppercase">
+                    Site Visitors
+                  </span>
+                  <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#EAF2EC] text-[#2D5A3D]">
+                    <Activity className="h-4 w-4" />
+                  </span>
+                </div>
+                <p className="mt-2 text-2xl font-extrabold text-[#1F2933] sm:text-3xl">
+                  {analyticsSummary.totalUniqueVisitors ?? 0}
+                </p>
+                <p className="mt-1 text-xs font-medium text-[#5F6C72]">
+                  {analyticsSummary.day?.uniqueUsers ?? 0} today •{' '}
+                  {analyticsSummary.totalVisits ?? 0} total visits
+                </p>
+              </div>
             </div>
 
             {/* Section Tabs + Right-side Free Tier Capacity Summary */}
@@ -291,6 +347,10 @@ export default function AdminDashboardScreen({
                   { id: 'listings', label: `All Listings (${allAnimals.length})` },
                   { id: 'reported', label: `Reported (${reportedAnimals.length})` },
                   { id: 'users', label: `Users (${users.length})` },
+                  {
+                    id: 'visitors',
+                    label: `Visitors (${analyticsSummary.totalUniqueVisitors ?? 0})`,
+                  },
                 ].map((tab) => {
                   const isActive = activeTab === tab.id;
                   return (
@@ -704,6 +764,274 @@ export default function AdminDashboardScreen({
                     </div>
                   </div>
                 ))}
+              </div>
+            )}
+
+            {/* Tab 5: Website Visitors & Frequency (Day / Week / Month / Year) */}
+            {activeTab === 'visitors' && (
+              <div className="space-y-5">
+                {/* 4 Step Cards: Day / Week / Month / Year */}
+                <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+                  {[
+                    { id: 'day', title: 'Today (Day)', data: analyticsSummary.day },
+                    { id: 'week', title: 'This Week (7d)', data: analyticsSummary.week },
+                    { id: 'month', title: 'This Month', data: analyticsSummary.month },
+                    { id: 'year', title: 'This Year', data: analyticsSummary.year },
+                  ].map((step) => {
+                    const isSelected = visitStep === step.id;
+                    const uCount = step.data?.uniqueUsers ?? 0;
+                    const vCount = step.data?.totalVisits ?? 0;
+                    return (
+                      <button
+                        key={step.id}
+                        type="button"
+                        onClick={() => setVisitStep(step.id)}
+                        className={`rounded-2xl border p-4 text-left transition-all ${
+                          isSelected
+                            ? 'border-[#2D5A3D] bg-[#EAF2EC]/70 ring-1 ring-[#2D5A3D] shadow-sm'
+                            : 'border-[#E5DEC9] bg-white hover:border-[#C2B79E]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-extrabold tracking-wide text-[#5F6C72] uppercase">
+                            {step.title}
+                          </span>
+                          <BarChart3
+                            className={`h-4 w-4 ${
+                              isSelected ? 'text-[#2D5A3D]' : 'text-[#8A9499]'
+                            }`}
+                          />
+                        </div>
+                        <p className="mt-2 text-2xl font-extrabold text-[#1F2933]">
+                          {uCount}{' '}
+                          <span className="text-xs font-bold text-[#5F6C72]">
+                            {uCount === 1 ? 'user' : 'users'}
+                          </span>
+                        </p>
+                        <p className="mt-0.5 text-xs font-semibold text-[#2D5A3D]">
+                          {vCount} total {vCount === 1 ? 'visit' : 'visits'}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Traffic Chart + Google Analytics Status */}
+                <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+                  <div className="rounded-3xl border border-[#E5DEC9] bg-white p-5 shadow-xs lg:col-span-8">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-base font-extrabold text-[#1F2933]">
+                          Visit Trend ({visitStep.toUpperCase()} Step)
+                        </h3>
+                        <p className="text-xs text-[#5F6C72]">
+                          Unique users &amp; page visits tracked directly in {dbEngine}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1 rounded-full bg-[#FAF7F2] p-1 ring-1 ring-[#E5DEC9]">
+                        {['day', 'week', 'month', 'year'].map((stepKey) => (
+                          <button
+                            key={stepKey}
+                            type="button"
+                            onClick={() => setVisitStep(stepKey)}
+                            className={`rounded-full px-3 py-1 text-xs font-bold capitalize transition-colors ${
+                              visitStep === stepKey
+                                ? 'bg-[#2D5A3D] text-white'
+                                : 'text-[#5F6C72] hover:text-[#1F2933]'
+                            }`}
+                          >
+                            {stepKey}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {activeStepSeries.length > 0 ? (
+                      <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
+                        {activeStepSeries.map((bucket) => {
+                          const heightPct = Math.round(
+                            ((bucket.visits || 0) / maxStepVisits) * 100
+                          );
+                          return (
+                            <div
+                              key={bucket.label}
+                              className="flex flex-col items-center rounded-2xl border border-[#EFEAE0] bg-[#FAF7F2] p-3"
+                            >
+                              <div className="flex h-24 w-full items-end justify-center">
+                                <div
+                                  className="w-7 rounded-t-lg bg-[#2D5A3D] transition-all"
+                                  style={{
+                                    height: `${bucket.visits > 0 ? Math.max(12, heightPct) : 4}%`,
+                                    opacity: bucket.visits > 0 ? 1 : 0.25,
+                                  }}
+                                  title={`${bucket.visits} visits • ${bucket.uniqueUsers} users`}
+                                />
+                              </div>
+                              <p className="mt-2 text-xs font-extrabold text-[#1F2933]">
+                                {bucket.visits}
+                              </p>
+                              <p className="text-[10px] font-semibold text-[#2D5A3D]">
+                                {bucket.uniqueUsers} users
+                              </p>
+                              <p className="mt-1 text-[11px] font-bold text-[#5F6C72]">
+                                {bucket.label}
+                              </p>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="mt-4 text-xs text-[#6B767B]">
+                        No visits recorded in this timeframe yet.
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Google Analytics 4 Integration Card */}
+                  <div className="rounded-3xl border border-[#E5DEC9] bg-white p-5 shadow-xs lg:col-span-4">
+                    <h3 className="text-base font-extrabold text-[#1F2933]">
+                      Analytics Engine &amp; GA4
+                    </h3>
+                    <p className="mt-1 text-xs text-[#5F6C72]">
+                      Built-in DB visitor counter is always live. Optional free Google Analytics 4 sync is also supported.
+                    </p>
+
+                    <div className="mt-4 space-y-2.5 text-xs">
+                      <div className="flex items-center justify-between rounded-xl bg-[#FAF7F2] px-3.5 py-2.5">
+                        <span className="font-semibold text-[#5F6C72]">Built-in Tracker</span>
+                        <span className="font-extrabold text-[#1F6E43]">Active ({dbEngine})</span>
+                      </div>
+                      <div className="flex items-center justify-between rounded-xl bg-[#FAF7F2] px-3.5 py-2.5">
+                        <span className="font-semibold text-[#5F6C72]">Google Analytics (GA4)</span>
+                        <span
+                          className={`font-extrabold ${
+                            analytics.gaMeasurementId ? 'text-[#1F6E43]' : 'text-amber-700'
+                          }`}
+                        >
+                          {analytics.gaMeasurementId
+                            ? `Connected (${analytics.gaMeasurementId})`
+                            : 'Optional (Not Set)'}
+                        </span>
+                      </div>
+                      {!analytics.gaMeasurementId && (
+                        <p className="rounded-xl border border-[#E5DEC9] bg-[#FAF7F2] p-3 text-[11px] leading-relaxed text-[#5F6C72]">
+                          To mirror visits to Google Analytics for free, create a GA4 property at{' '}
+                          <strong>analytics.google.com</strong> and add{' '}
+                          <code className="rounded bg-white px-1 py-0.5 font-bold text-[#2D5A3D]">
+                            GA_MEASUREMENT_ID=G-XXXX
+                          </code>{' '}
+                          in Render Environment Variables.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Per-User Frequency Table (Day / Week / Month / Year) */}
+                <div className="overflow-hidden rounded-3xl border border-[#E5DEC9] bg-white shadow-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EFEAE0] px-5 py-4">
+                    <div>
+                      <h3 className="text-base font-extrabold text-[#1F2933]">
+                        Per-User Visit Frequency ({sortedPerUser.length})
+                      </h3>
+                      <p className="text-xs text-[#5F6C72]">
+                        Number of times each visitor accessed the website across Day, Week, Month &amp; Year
+                      </p>
+                    </div>
+                  </div>
+
+                  {sortedPerUser.length > 0 ? (
+                    <div className="overflow-x-auto">
+                      <table className="w-full min-w-[760px] text-left text-xs">
+                        <thead className="border-b border-[#EFEAE0] bg-[#FAF7F2] text-[11px] font-bold tracking-wider text-[#5F6C72] uppercase">
+                          <tr>
+                            <th className="px-4 py-3">Visitor / User</th>
+                            <th className="px-4 py-3">Device &amp; Area</th>
+                            <th className="px-4 py-3 text-center">Day</th>
+                            <th className="px-4 py-3 text-center">Week</th>
+                            <th className="px-4 py-3 text-center">Month</th>
+                            <th className="px-4 py-3 text-center">Year</th>
+                            <th className="px-4 py-3 text-center">Total</th>
+                            <th className="px-4 py-3">Last Visit</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#F2EDE4]">
+                          {sortedPerUser.map((v) => (
+                            <tr key={v.visitorId} className="hover:bg-[#FAF7F2]">
+                              <td className="px-4 py-3">
+                                <p className="font-extrabold text-[#1F2933]">
+                                  {v.displayName}
+                                </p>
+                                <p className="text-[11px] text-[#6B767B]">
+                                  {v.phone || v.visitorId}
+                                </p>
+                              </td>
+                              <td className="px-4 py-3">
+                                <span className="inline-flex items-center gap-1 rounded-full bg-[#EAF2EC] px-2 py-0.5 text-[11px] font-bold text-[#2D5A3D]">
+                                  {v.deviceType === 'Mobile' ? (
+                                    <Smartphone className="h-3 w-3" />
+                                  ) : (
+                                    <Monitor className="h-3 w-3" />
+                                  )}
+                                  {v.deviceType}
+                                </span>
+                                <p className="mt-1 truncate text-[11px] text-[#5F6C72]">
+                                  {v.areaName || 'Unknown'} • {v.lastPath}
+                                </p>
+                              </td>
+                              <td
+                                className={`px-4 py-3 text-center font-extrabold ${
+                                  visitStep === 'day'
+                                    ? 'bg-[#EAF2EC]/50 text-[#2D5A3D]'
+                                    : 'text-[#1F2933]'
+                                }`}
+                              >
+                                {v.dayCount}
+                              </td>
+                              <td
+                                className={`px-4 py-3 text-center font-extrabold ${
+                                  visitStep === 'week'
+                                    ? 'bg-[#EAF2EC]/50 text-[#2D5A3D]'
+                                    : 'text-[#1F2933]'
+                                }`}
+                              >
+                                {v.weekCount}
+                              </td>
+                              <td
+                                className={`px-4 py-3 text-center font-extrabold ${
+                                  visitStep === 'month'
+                                    ? 'bg-[#EAF2EC]/50 text-[#2D5A3D]'
+                                    : 'text-[#1F2933]'
+                                }`}
+                              >
+                                {v.monthCount}
+                              </td>
+                              <td
+                                className={`px-4 py-3 text-center font-extrabold ${
+                                  visitStep === 'year'
+                                    ? 'bg-[#EAF2EC]/50 text-[#2D5A3D]'
+                                    : 'text-[#1F2933]'
+                                }`}
+                              >
+                                {v.yearCount}
+                              </td>
+                              <td className="px-4 py-3 text-center font-extrabold text-[#2D5A3D]">
+                                {v.totalCount}
+                              </td>
+                              <td className="px-4 py-3 text-[11px] text-[#5F6C72]">
+                                {formatShortDate(v.lastVisitedAt)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <div className="p-6 text-center text-xs font-medium text-[#6B767B]">
+                      No visitor activity recorded yet. Open the homepage in a tab to record your first tracked visit.
+                    </div>
+                  )}
+                </div>
               </div>
             )}
           </>

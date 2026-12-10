@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, Mail, Sparkles } from 'lucide-react';
 import AddItemScreen from './components/AddItemScreen';
 import AdminDashboardScreen from './components/AdminDashboardScreen';
@@ -24,6 +24,7 @@ import {
   fetchAppConfigApi,
   fetchCustomCategories,
   fetchUserProfileApi,
+  getOrCreateVisitorId,
   getStoredAuthPhone,
   isAdminPhone,
   loginWithPhoneApi,
@@ -33,6 +34,7 @@ import {
   resolveReportedAnimalApi,
   saveUserProfileApi,
   toShortEditId,
+  trackVisitApi,
   updateAnimalApi,
   updateUserLocationApi,
 } from './services/animalStorage';
@@ -284,6 +286,46 @@ export default function App() {
   const locLat = location?.lat;
   const locLng = location?.lng;
   const locArea = location?.areaName || '';
+
+  // Track unique visitor + page visits (Day / Week / Month / Year analytics + optional GA4)
+  const lastVisitRef = useRef({ path: '', time: 0 });
+  const currentPathname =
+    typeof window !== 'undefined'
+      ? `${window.location.pathname}${window.location.search}`
+      : '/';
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (activeScreen === 'dashboard') return;
+
+    const now = Date.now();
+    if (
+      lastVisitRef.current.path === currentPathname &&
+      now - lastVisitRef.current.time < 4000
+    ) {
+      return;
+    }
+    lastVisitRef.current = { path: currentPathname, time: now };
+
+    const visitorId = getOrCreateVisitorId();
+    const deviceType = window.innerWidth < 768 ? 'Mobile' : 'Desktop';
+    const areaToLog = locArea && locArea !== 'Locating…' ? locArea : '';
+
+    trackVisitApi({
+      visitorId,
+      phone: loggedInPhone,
+      pagePath: currentPathname,
+      areaName: areaToLog,
+      deviceType,
+    });
+
+    if (typeof window.gtag === 'function') {
+      window.gtag('event', 'page_view', {
+        page_path: currentPathname,
+        page_title: document.title,
+      });
+    }
+  }, [activeScreen, currentPathname, loggedInPhone, locArea]);
 
   useEffect(() => {
     if (
